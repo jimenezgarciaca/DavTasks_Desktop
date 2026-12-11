@@ -404,3 +404,10 @@ button.text.peligro { color: var(--md-error); }
 .fc .fc-daygrid-event, .fc .fc-timegrid-event { border-radius: 6px; cursor: pointer; }
 .fc .fc-list-day-cushion { background: var(--md-surface-container); }
 .fc a { color: inherit; }
+.subs-titulo { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
+.subs-titulo .icon-button.small { font-size: 18px; line-height: 1; }
+.sub-item { display: flex; align-items: center; }
+.sub-item .cal-item { flex: 1; min-width: 0; }
+.sub-item .icon-button.small { visibility: hidden; }
+.sub-item:hover .icon-button.small, .sub-item .icon-button.small:focus-visible { visibility: visible; }
+.multilinea { white-space: pre-wrap; overflow-wrap: anywhere; }

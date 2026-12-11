@@ -41,6 +41,7 @@ type Event struct {
 	RecurrenceID string `json:"recurrenceId"` // clave de la ocurrencia en una serie
 	RRule        string `json:"rrule"`
 	Override     bool   `json:"override"` // ocurrencia modificada respecto a la serie
+	ReadOnly     bool   `json:"readOnly"` // suscripción: no se puede modificar
 }
 
 // Edit son los datos que la interfaz envía al guardar.

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/url"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/events"
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/netcheck"
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/quickadd"
+	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/subs"
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/tasks"
 )
 
@@ -38,6 +40,7 @@ type App struct {
 	log         diag.Log
 	tasks       *tasks.Service
 	events      *events.Service
+	subs        *subs.Manager
 }
 
 // NewApp crea la aplicación.
@@ -53,6 +56,12 @@ func (a *App) startup(ctx context.Context) {
 		return
 	}
 	a.store = store
+	if m, err := subs.New(store.Dir, config.KeyringSecrets{}, nil); err != nil {
+		a.log.Add("suscripciones ilegibles")
+		a.subs = m
+	} else {
+		a.subs = m
+	}
 	cfg, err := store.Load()
 	if err != nil {
 		a.log.Add("configuración ilegible")
@@ -510,8 +519,9 @@ func parseRange(v string, loc *time.Location) (time.Time, error) {
 
 // EventPage es el resultado de leer un intervalo.
 type EventPage struct {
-	Events  []events.Event `json:"events"`
-	Skipped int            `json:"skipped"`
+	Events   []events.Event `json:"events"`
+	Skipped  int            `json:"skipped"`
+	Warnings []string       `json:"warnings"`
 }
 
 // LoadEvents lee las ocurrencias de los calendarios en [from, to).
@@ -522,27 +532,118 @@ func (a *App) LoadEvents(calendars []string, from, to string) (EventPage, error)
 	if err1 != nil || err2 != nil {
 		return EventPage{}, errors.New("intervalo de fechas no válido")
 	}
+	var davCals, subCals []string
 	a.mu.Lock()
 	for _, c := range calendars {
+		if strings.HasPrefix(c, subs.Prefix) {
+			if a.subs == nil || !a.subs.Has(c) {
+				a.mu.Unlock()
+				return EventPage{}, errors.New("suscripción desconocida")
+			}
+			subCals = append(subCals, c)
+			continue
+		}
 		if _, err := a.collection(c, false); err != nil {
 			a.mu.Unlock()
 			return EventPage{}, err
 		}
+		davCals = append(davCals, c)
 	}
 	a.mu.Unlock()
-	svc, err := a.eventService()
+	evs, skipped := []events.Event{}, 0
+	if len(davCals) > 0 {
+		svc, err := a.eventService()
+		if err != nil {
+			return EventPage{}, err
+		}
+		evs, skipped, err = svc.Load(a.ctxOrBackground(), davCals, start, end)
+		if err != nil {
+			a.log.Add("lectura de eventos fallida: %s", errKind(err))
+			return EventPage{}, userError(err)
+		}
+	}
+	page := EventPage{Events: evs, Skipped: skipped, Warnings: []string{}}
+	for _, id := range subCals {
+		sevs, sk, err := a.subscriptionEvents(id, start, end)
+		if err != nil {
+			a.log.Add("suscripción no actualizada: %s", errKind(err))
+			page.Warnings = append(page.Warnings, a.subscriptionName(id)+": "+err.Error())
+		}
+		page.Events = append(page.Events, sevs...)
+		page.Skipped += sk
+	}
+	if page.Skipped > 0 {
+		a.log.Add("%d recursos de eventos ilegibles", page.Skipped)
+	}
+	return page, nil
+}
+
+func (a *App) subscriptionName(id string) string {
+	for _, s := range a.subs.List() {
+		if s.ID == id {
+			return s.Name
+		}
+	}
+	return "Suscripción"
+}
+
+// subscriptionEvents expande los eventos de una suscripción. Si la descarga
+// falla pero hay copia anterior, devuelve la copia y el error.
+func (a *App) subscriptionEvents(id string, from, to time.Time) ([]events.Event, int, error) {
+	cals, ferr := a.subs.Calendars(a.ctxOrBackground(), id)
+	loc := a.location()
+	var out []events.Event
+	skipped := 0
+	for i, cal := range cals {
+		href := fmt.Sprintf("%s/%d", id, i)
+		evs, err := events.Expand(href, id, cal, from, to, loc)
+		if err != nil {
+			skipped++
+			continue
+		}
+		for j := range evs {
+			evs[j].ReadOnly = true
+		}
+		out = append(out, evs...)
+	}
+	return out, skipped, ferr
+}
+
+// ListSubscriptions devuelve las suscripciones guardadas (sin la dirección).
+func (a *App) ListSubscriptions() []subs.Subscription {
+	if a.subs == nil {
+		return []subs.Subscription{}
+	}
+	return a.subs.List()
+}
+
+// AddSubscription comprueba la dirección y guarda la suscripción.
+func (a *App) AddSubscription(name, url, color string) (subs.Subscription, error) {
+	if a.subs == nil {
+		return subs.Subscription{}, errors.New("no hay directorio de configuración")
+	}
+	s, err := a.subs.Add(a.ctxOrBackground(), name, url, color)
 	if err != nil {
-		return EventPage{}, err
+		a.log.Add("alta de suscripción fallida: %s", errKind(err))
+		return s, err
 	}
-	evs, skipped, err := svc.Load(a.ctxOrBackground(), calendars, start, end)
-	if err != nil {
-		a.log.Add("lectura de eventos fallida: %s", errKind(err))
-		return EventPage{}, userError(err)
+	a.log.Add("suscripción añadida")
+	return s, nil
+}
+
+// RemoveSubscription borra una suscripción y su dirección del llavero.
+func (a *App) RemoveSubscription(id string) error {
+	if a.subs == nil {
+		return nil
 	}
-	if skipped > 0 {
-		a.log.Add("%d recursos de eventos ilegibles", skipped)
+	return a.subs.Remove(id)
+}
+
+// RefreshSubscriptions hace que la siguiente lectura vuelva a descargarlas.
+func (a *App) RefreshSubscriptions() {
+	if a.subs != nil {
+		a.subs.Invalidate()
 	}
-	return EventPage{Events: evs, Skipped: skipped}, nil
 }
 
 // SaveEvent crea o guarda un evento, una serie o una ocurrencia.

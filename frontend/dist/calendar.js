@@ -7,6 +7,7 @@ const C = {
   cal: null,
   ocultos: new Set(),
   editando: null,
+  suscripciones: [],
 };
 
 const PALETA = ["#6750a4", "#0b57d0", "#146c2e", "#b3261e", "#7d5260", "#8e4e00", "#006a6a", "#5d5f5f"];
@@ -25,12 +26,22 @@ function calendarios() {
   return ((estado.status && estado.status.collections) || []).filter((c) => c.events);
 }
 
+// fuentes: calendarios del servidor y suscripciones, con path y name.
+function fuentes() {
+  return calendarios().concat(C.suscripciones.map((x) => ({ path: x.id, name: x.name, color: x.color, readOnly: true })));
+}
+
+function nombreFuente(path) {
+  const f = fuentes().find((x) => x.path === path);
+  return f ? f.name : "";
+}
+
 function colores() {
   // Color del servidor si lo tiene; si no, uno de la paleta que no use otro.
   const out = new Map();
   const usados = new Set();
   const sinColor = [];
-  for (const c of calendarios()) {
+  for (const c of fuentes()) {
     const m = /^#([0-9a-f]{6})/i.exec(c.color || "");
     if (m) { out.set(c.path, "#" + m[1]); usados.add("#" + m[1].toLowerCase()); } else sinColor.push(c);
   }
@@ -40,6 +51,10 @@ function colores() {
 }
 
 function visibles() {
+  return fuentes().map((c) => c.path).filter((p) => !C.ocultos.has(p));
+}
+
+function editablesVisibles() {
   return calendarios().map((c) => c.path).filter((p) => !C.ocultos.has(p));
 }
 
@@ -79,6 +94,10 @@ function construirCalendario() {
     el("aside", { class: "listas", "aria-label": "Calendarios" },
       el("div", { class: "listas-titulo", text: "Calendarios" }),
       el("div", { id: "c-lista" }),
+      el("div", { class: "listas-titulo subs-titulo" },
+        el("span", { text: "Suscripciones" }),
+        el("button", { class: "icon-button small", type: "button", title: "Añadir suscripción", text: "+", onclick: abrirSuscripcion })),
+      el("div", { id: "c-subs" }),
       el("button", { class: "tonal nuevo-evento", type: "button", text: "Nuevo evento", onclick: () => abrirEvento(null) })),
     el("div", { class: "cal-main" },
       el("div", { id: "c-aviso", class: "warning", hidden: true }),
@@ -106,7 +125,10 @@ function construirCalendario() {
       C.cal.unselect();
       abrirEvento(null, info);
     },
-    eventClick: (info) => abrirEvento(info.event.extendedProps.ev),
+    eventClick: (info) => {
+      const ev = info.event.extendedProps.ev;
+      if (ev.readOnly) verEvento(ev); else abrirEvento(ev);
+    },
     eventDrop: moverEvento,
     eventResize: moverEvento,
     datesSet: (info) => prefs.set("vista-calendario", info.view.type),
@@ -129,6 +151,110 @@ function pintarCalendarios() {
     caja.append(el("label", { class: "check cal-item", title: c.name }, check, el("span", { text: c.name })));
   }
   if (!calendarios().length) caja.append(el("p", { class: "hint", text: "El servidor no tiene calendarios." }));
+
+  const subs = $("c-subs");
+  subs.replaceChildren();
+  for (const x of C.suscripciones) {
+    const check = el("input", { type: "checkbox", checked: !C.ocultos.has(x.id) });
+    check.style.accentColor = col.get(x.id);
+    check.addEventListener("change", () => {
+      if (check.checked) C.ocultos.delete(x.id); else C.ocultos.add(x.id);
+      guardarOcultos();
+      C.cal.refetchEvents();
+    });
+    subs.append(el("div", { class: "sub-item" },
+      el("label", { class: "check cal-item", title: x.name + " (solo lectura)" }, check, el("span", { text: x.name })),
+      el("button", { class: "icon-button small", type: "button", title: "Quitar suscripción", text: "×", onclick: () => quitarSuscripcion(x) })));
+  }
+  if (!C.suscripciones.length) subs.append(el("p", { class: "hint", text: "Calendarios iCal de solo lectura." }));
+}
+
+async function cargarSuscripciones() {
+  try {
+    C.suscripciones = (await api.ListSubscriptions()) || [];
+  } catch (e) {
+    C.suscripciones = [];
+  }
+}
+
+function abrirSuscripcion() {
+  const dlg = $("editor-evento");
+  const nombre = el("input", { type: "text", required: true, placeholder: "Festivos" });
+  const url = el("input", { type: "url", required: true, spellcheck: "false", placeholder: "https://example.com/calendario.ics" });
+  const error = el("p", { class: "error", hidden: true });
+  const guardar = el("button", { type: "submit", class: "filled", text: "Añadir" });
+  const form = el("form", { method: "dialog", class: "editor" },
+    el("h2", { text: "Añadir suscripción" }),
+    el("p", { class: "hint", text: "Calendario iCal publicado en una dirección (https:// o webcal://). Se muestra en solo lectura y se actualiza cada 30 minutos o al sincronizar. La dirección se guarda en el llavero del sistema porque suele llevar una clave privada." }),
+    campo("Nombre", nombre),
+    campo("Dirección", url),
+    error,
+    el("div", { class: "actions" },
+      el("span", { class: "spacer" }),
+      el("button", { type: "button", class: "text", text: "Cancelar", onclick: () => dlg.close() }),
+      guardar));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    error.hidden = true;
+    guardar.disabled = true;
+    guardar.textContent = "Comprobando…";
+    try {
+      const usados = new Set([...colores().values()].map((c) => c.toLowerCase()));
+      const color = PALETA.find((p) => !usados.has(p)) || PALETA[C.suscripciones.length % PALETA.length];
+      await api.AddSubscription(nombre.value.trim(), url.value.trim(), color);
+      dlg.close();
+      await cargarSuscripciones();
+      pintarCalendarios();
+      C.cal.refetchEvents();
+    } catch (err) {
+      error.hidden = false;
+      error.textContent = mensajeError(err);
+    } finally {
+      guardar.disabled = false;
+      guardar.textContent = "Añadir";
+    }
+  });
+  dlg.replaceChildren(form);
+  dlg.showModal();
+  nombre.focus();
+}
+
+async function quitarSuscripcion(x) {
+  if (!(await confirmar("Se quitará la suscripción «" + x.name + "». El calendario original no cambia.", "Quitar"))) return;
+  try {
+    await api.RemoveSubscription(x.id);
+  } catch (e) {
+    avisar(mensajeError(e));
+  }
+  C.ocultos.delete(x.id);
+  guardarOcultos();
+  await cargarSuscripciones();
+  pintarCalendarios();
+  C.cal.refetchEvents();
+}
+
+function verEvento(ev) {
+  const dlg = $("editor-evento");
+  const inicio = local(ev.start);
+  const fin = ev.allDay ? masDias(local(ev.end), -1) : local(ev.end);
+  const fecha = (d) => d.toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  let cuando;
+  if (ev.allDay) cuando = fechaISO(inicio) === fechaISO(fin) ? fecha(inicio) : fecha(inicio) + " – " + fecha(fin);
+  else if (fechaISO(inicio) === fechaISO(fin)) cuando = fecha(inicio) + ", " + horaISO(inicio) + " – " + horaISO(fin);
+  else cuando = fecha(inicio) + " " + horaISO(inicio) + " – " + fecha(fin) + " " + horaISO(fin);
+  const filas = [["Cuándo", cuando], ["Calendario", nombreFuente(ev.calendar) + " (solo lectura)"]];
+  if (ev.recurring) filas.push(["Repetición", "Se repite"]);
+  if (ev.location) filas.push(["Lugar", ev.location]);
+  if (ev.notes) filas.push(["Notas", ev.notes]);
+  const dl = el("dl", { class: "datos" });
+  for (const [k, v] of filas) dl.append(el("dt", { text: k }), el("dd", { class: "multilinea", text: v }));
+  dlg.replaceChildren(el("form", { method: "dialog", class: "editor" },
+    el("h2", { text: ev.title || "(sin título)" }),
+    dl,
+    el("div", { class: "actions" },
+      el("span", { class: "spacer" }),
+      el("button", { type: "submit", class: "filled", text: "Cerrar" }))));
+  dlg.showModal();
 }
 
 async function cargarEventos(info, ok, fallo) {
@@ -136,8 +262,10 @@ async function cargarEventos(info, ok, fallo) {
   if (!api || !cals.length) { ok([]); return; }
   try {
     const page = await api.LoadEvents(cals, info.startStr, info.endStr);
-    $("c-aviso").hidden = !page.skipped;
-    setText("c-aviso", page.skipped ? page.skipped + " elementos del servidor no se han podido leer y no se muestran." : "");
+    const avisos = (page.warnings || []).slice();
+    if (page.skipped) avisos.push(page.skipped + " elementos no se han podido leer y no se muestran.");
+    $("c-aviso").hidden = !avisos.length;
+    setText("c-aviso", avisos.join(" · "));
     const col = colores();
     ok((page.events || []).map((ev) => ({
       id: ev.id,
@@ -146,7 +274,7 @@ async function cargarEventos(info, ok, fallo) {
       end: ev.end,
       allDay: ev.allDay,
       color: col.get(ev.calendar),
-      editable: !ev.recurring,
+      editable: !ev.recurring && !ev.readOnly,
       extendedProps: { ev },
     })));
   } catch (e) {
@@ -185,7 +313,7 @@ function abrirEvento(ev, seleccion) {
   const cals = calendarios();
   let inicio, fin, todoDia;
   if (nuevo) {
-    const porDefecto = visibles()[0] || (cals[0] && cals[0].path) || "";
+    const porDefecto = editablesVisibles()[0] || (cals[0] && cals[0].path) || "";
     if (seleccion) {
       inicio = seleccion.start; fin = seleccion.end; todoDia = seleccion.allDay;
     } else {
@@ -334,14 +462,27 @@ async function borrarEvento(ev, scope) {
 
 vistas.calendario = {
   construida: false,
-  mostrar() {
-    const primera = !this.construida;
-    if (primera) { construirCalendario(); this.construida = true; }
+  listo: null,
+  async mostrar() {
+    if (!this.listo) {
+      // FullCalendar pide los eventos al crearse: antes hay que tener las suscripciones.
+      this.listo = cargarSuscripciones().then(() => {
+        construirCalendario();
+        this.construida = true;
+        pintarCalendarios();
+        C.cal.render();
+      });
+      return this.listo;
+    }
+    await this.listo;
     pintarCalendarios();
-    if (primera) C.cal.render();
-    else { C.cal.updateSize(); C.cal.refetchEvents(); }
+    C.cal.updateSize();
+    C.cal.refetchEvents();
   },
-  async sincronizar() { if (C.cal) C.cal.refetchEvents(); },
+  async sincronizar() {
+    await api.RefreshSubscriptions();
+    if (C.cal) C.cal.refetchEvents();
+  },
   status() {
     if (this.construida) pintarCalendarios();
   },

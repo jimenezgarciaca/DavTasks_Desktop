@@ -1,5 +1,15 @@
 # Cambios
 
+## 0.5.0
+
+- Suscripciones a calendarios iCal por URL (https:// o webcal://), en solo lectura: festivos, calendarios compartidos por enlace. Se actualizan cada 30 minutos o al sincronizar.
+
+- La dirección de cada suscripción se guarda en el llavero del sistema; el fichero de configuración solo lleva el nombre y el color.
+
+- http:// solo se admite si el destino está en la red privada. Se rechazan las redirecciones de https a http y los ficheros de más de 20 MB.
+
+- Si una suscripción no se puede descargar, se muestra la última copia y un aviso.
+
 ## 0.4.0
 
 - Calendario con vistas de mes, semana, día y agenda (FullCalendar 6.1.22), en español y con la semana empezando en lunes.

@@ -102,3 +102,27 @@ func DeletePassword(c Config) error {
 	}
 	return err
 }
+
+// KeyringSecrets guarda en el llavero las direcciones de las suscripciones.
+type KeyringSecrets struct{}
+
+func subAccount(id string) string { return "suscripcion " + id }
+
+// Set guarda la dirección de una suscripción.
+func (KeyringSecrets) Set(id, url string) error {
+	return keyring.Set(keyringService, subAccount(id), url)
+}
+
+// Get lee la dirección de una suscripción.
+func (KeyringSecrets) Get(id string) (string, error) {
+	return keyring.Get(keyringService, subAccount(id))
+}
+
+// Delete borra la dirección de una suscripción; no es error si no estaba.
+func (KeyringSecrets) Delete(id string) error {
+	err := keyring.Delete(keyringService, subAccount(id))
+	if errors.Is(err, keyring.ErrNotFound) {
+		return nil
+	}
+	return err
+}
