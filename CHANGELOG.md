@@ -1,5 +1,17 @@
 # Cambios
 
+## 0.4.0
+
+- Calendario con vistas de mes, semana, día y agenda (FullCalendar 6.1.22), en español y con la semana empezando en lunes.
+
+- Calendarios que se pueden ocultar; se usa el color del servidor si lo tiene.
+
+- Repeticiones expandidas en la app: RRULE, RDATE, EXDATE y excepciones (RECURRENCE-ID), con la zona horaria de cada evento.
+
+- Crear, editar y borrar eventos. En una serie se elige entre la ocurrencia (crea una excepción o un EXDATE) y la serie entera; al mover la serie desde una ocurrencia se desplazan también sus excepciones.
+
+- Arrastrar y estirar en eventos sin repetición. Las alarmas, asistentes y propiedades de otras apps se conservan.
+
 ## 0.3.0
 
 - Tareas: listas, subtareas plegables, prioridad, fechas de inicio y vencimiento con o sin hora, etiquetas, notas y repeticiones.

@@ -223,6 +223,12 @@ func classify(err error) error {
 // componente indicado (VTODO o VEVENT). Los objetos que no se pueden leer se
 // cuentan en skipped.
 func (c *Client) Query(ctx context.Context, collection, component string) (objs []Object, skipped int, err error) {
+	return c.QueryRange(ctx, collection, component, time.Time{}, time.Time{})
+}
+
+// QueryRange es Query limitado a los objetos que tienen alguna ocurrencia en
+// [start, end). Con los dos instantes a cero no se filtra.
+func (c *Client) QueryRange(ctx context.Context, collection, component string, start, end time.Time) (objs []Object, skipped int, err error) {
 	if c.dav == nil {
 		return nil, 0, errors.New("sin conexión con el servidor")
 	}
@@ -232,7 +238,7 @@ func (c *Client) Query(ctx context.Context, collection, component string) (objs 
 		CompRequest: caldav.CalendarCompRequest{Name: ical.CompCalendar, AllProps: true, AllComps: true},
 		CompFilter: caldav.CompFilter{
 			Name:  ical.CompCalendar,
-			Comps: []caldav.CompFilter{{Name: component}},
+			Comps: []caldav.CompFilter{{Name: component, Start: start.UTC(), End: end.UTC()}},
 		},
 	}
 	res, err := c.dav.QueryCalendar(ctx, collection, q)

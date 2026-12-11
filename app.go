@@ -17,6 +17,7 @@ import (
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/config"
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/dav"
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/diag"
+	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/events"
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/netcheck"
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/quickadd"
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/tasks"
@@ -36,6 +37,7 @@ type App struct {
 	loc         *time.Location
 	log         diag.Log
 	tasks       *tasks.Service
+	events      *events.Service
 }
 
 // NewApp crea la aplicación.
@@ -192,6 +194,7 @@ func (a *App) connectLocked(cfg config.Config, password string) error {
 	}
 	a.client, a.collections = c, cols
 	a.tasks = tasks.NewService(c, a.location)
+	a.events = events.NewService(c, a.location)
 	a.log.Add("conectado: %d listas de tareas, %d calendarios", count(cols, true), count(cols, false))
 	return nil
 }
@@ -225,7 +228,7 @@ func (a *App) Forget() (Status, error) {
 			errs = append(errs, errors.New("no se pudo borrar la configuración"))
 		}
 	}
-	a.cfg, a.client, a.collections, a.remembered, a.tasks = config.Config{}, nil, nil, false, nil
+	a.cfg, a.client, a.collections, a.remembered, a.tasks, a.events = config.Config{}, nil, nil, false, nil, nil
 	a.log.Add("conexión olvidada")
 	return a.status(), errors.Join(errs...)
 }
@@ -483,4 +486,93 @@ func (a *App) QuickAdd(text, list string) (QuickAddResult, error) {
 		res.Created++
 	}
 	return res, nil
+}
+
+func (a *App) eventService() (*events.Service, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.events == nil {
+		return nil, errors.New("sin conexión con el servidor")
+	}
+	return a.events, nil
+}
+
+// parseRange acepta las fechas que envía el calendario (RFC 3339 o fecha).
+func parseRange(v string, loc *time.Location) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339, v); err == nil {
+		return t, nil
+	}
+	if t, err := time.ParseInLocation("2006-01-02T15:04:05", v, loc); err == nil {
+		return t, nil
+	}
+	return time.ParseInLocation("2006-01-02", v, loc)
+}
+
+// EventPage es el resultado de leer un intervalo.
+type EventPage struct {
+	Events  []events.Event `json:"events"`
+	Skipped int            `json:"skipped"`
+}
+
+// LoadEvents lee las ocurrencias de los calendarios en [from, to).
+func (a *App) LoadEvents(calendars []string, from, to string) (EventPage, error) {
+	loc := a.location()
+	start, err1 := parseRange(from, loc)
+	end, err2 := parseRange(to, loc)
+	if err1 != nil || err2 != nil {
+		return EventPage{}, errors.New("intervalo de fechas no válido")
+	}
+	a.mu.Lock()
+	for _, c := range calendars {
+		if _, err := a.collection(c, false); err != nil {
+			a.mu.Unlock()
+			return EventPage{}, err
+		}
+	}
+	a.mu.Unlock()
+	svc, err := a.eventService()
+	if err != nil {
+		return EventPage{}, err
+	}
+	evs, skipped, err := svc.Load(a.ctxOrBackground(), calendars, start, end)
+	if err != nil {
+		a.log.Add("lectura de eventos fallida: %s", errKind(err))
+		return EventPage{}, userError(err)
+	}
+	if skipped > 0 {
+		a.log.Add("%d recursos de eventos ilegibles", skipped)
+	}
+	return EventPage{Events: evs, Skipped: skipped}, nil
+}
+
+// SaveEvent crea o guarda un evento, una serie o una ocurrencia.
+func (a *App) SaveEvent(e events.Edit) error {
+	a.mu.Lock()
+	_, err := a.collection(e.Calendar, false)
+	a.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	svc, err := a.eventService()
+	if err != nil {
+		return err
+	}
+	if err := svc.Save(a.ctxOrBackground(), e); err != nil {
+		a.log.Add("guardado de evento fallido: %s", errKind(err))
+		return userError(err)
+	}
+	return nil
+}
+
+// DeleteEvent borra una serie o una ocurrencia.
+func (a *App) DeleteEvent(href, scope, recurrenceID string) error {
+	svc, err := a.eventService()
+	if err != nil {
+		return err
+	}
+	if err := svc.Delete(a.ctxOrBackground(), href, scope, recurrenceID); err != nil {
+		a.log.Add("borrado de evento fallido: %s", errKind(err))
+		return userError(err)
+	}
+	return nil
 }

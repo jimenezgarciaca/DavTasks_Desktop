@@ -363,3 +363,44 @@ button.text:hover, button.outlined:hover { background: color-mix(in srgb, var(--
 .editor { display: flex; flex-direction: column; }
 .fila2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 button.text.peligro { color: var(--md-error); }
+
+/* Calendario */
+.content.calendario { display: flex; gap: 16px; padding-right: 16px; }
+.content.calendario .listas { width: 190px; }
+.cal-item { padding: 6px 12px; font-size: 14px; }
+.cal-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nuevo-evento { margin: 12px 8px 0; }
+.cal-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+#c-cal { flex: 1; min-height: 420px; }
+.fecha-hora { display: flex; gap: 8px; }
+.fecha-hora input[type="date"] { flex: 1.4; min-width: 0; }
+.fecha-hora input[type="time"] { flex: 1; min-width: 0; }
+
+.fc {
+  --fc-border-color: var(--md-outline-variant);
+  --fc-page-bg-color: var(--md-surface);
+  --fc-neutral-bg-color: var(--md-surface-container);
+  --fc-list-event-hover-bg-color: var(--md-surface-container-high);
+  --fc-today-bg-color: color-mix(in srgb, var(--md-primary) 10%, transparent);
+  --fc-now-indicator-color: var(--md-error);
+  --fc-button-bg-color: transparent;
+  --fc-button-border-color: var(--md-outline);
+  --fc-button-text-color: var(--md-primary);
+  --fc-button-hover-bg-color: color-mix(in srgb, var(--md-primary) 8%, transparent);
+  --fc-button-hover-border-color: var(--md-outline);
+  --fc-button-active-bg-color: var(--md-secondary-container);
+  --fc-button-active-border-color: var(--md-outline);
+  font-size: 13px;
+  color: var(--md-on-surface);
+}
+.fc .fc-toolbar-title { font-size: 20px; font-weight: 400; }
+.fc .fc-toolbar-title::first-letter { text-transform: uppercase; }
+.fc .fc-button { border-radius: 20px; font-weight: 500; text-transform: none; padding: 6px 14px; box-shadow: none !important; }
+.fc .fc-button-primary:not(:disabled).fc-button-active { color: var(--md-on-secondary-container); }
+.fc .fc-button-group > .fc-button { border-radius: 0; }
+.fc .fc-button-group > .fc-button:first-child { border-radius: 20px 0 0 20px; }
+.fc .fc-button-group > .fc-button:last-child { border-radius: 0 20px 20px 0; }
+.fc .fc-col-header-cell-cushion, .fc .fc-daygrid-day-number { color: var(--md-on-surface-variant); text-decoration: none; text-transform: capitalize; }
+.fc .fc-daygrid-event, .fc .fc-timegrid-event { border-radius: 6px; cursor: pointer; }
+.fc .fc-list-day-cushion { background: var(--md-surface-container); }
+.fc a { color: inherit; }

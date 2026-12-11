@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
   <title>DavTasks Desktop</title>
   <link rel="stylesheet" href="app.css">
 </head>
@@ -93,8 +93,12 @@
   </dialog>
 
   <dialog id="editor-tarea" class="dialog ancho"></dialog>
+  <dialog id="editor-evento" class="dialog ancho"></dialog>
 
   <script src="app.js"></script>
   <script src="tasks.js"></script>
+  <script src="vendor/fullcalendar.min.js"></script>
+  <script src="vendor/fullcalendar-es.min.js"></script>
+  <script src="calendar.js"></script>
 </body>
 </html>
