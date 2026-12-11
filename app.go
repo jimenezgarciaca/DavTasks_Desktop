@@ -18,6 +18,8 @@ import (
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/dav"
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/diag"
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/netcheck"
+	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/quickadd"
+	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/tasks"
 )
 
 // App expone a la interfaz los métodos de Go. Todo lo que se añada aquí queda
@@ -33,6 +35,7 @@ type App struct {
 	remembered  bool
 	loc         *time.Location
 	log         diag.Log
+	tasks       *tasks.Service
 }
 
 // NewApp crea la aplicación.
@@ -188,6 +191,7 @@ func (a *App) connectLocked(cfg config.Config, password string) error {
 		return err
 	}
 	a.client, a.collections = c, cols
+	a.tasks = tasks.NewService(c, a.location)
 	a.log.Add("conectado: %d listas de tareas, %d calendarios", count(cols, true), count(cols, false))
 	return nil
 }
@@ -221,7 +225,7 @@ func (a *App) Forget() (Status, error) {
 			errs = append(errs, errors.New("no se pudo borrar la configuración"))
 		}
 	}
-	a.cfg, a.client, a.collections, a.remembered = config.Config{}, nil, nil, false
+	a.cfg, a.client, a.collections, a.remembered, a.tasks = config.Config{}, nil, nil, false, nil
 	a.log.Add("conexión olvidada")
 	return a.status(), errors.Join(errs...)
 }
@@ -308,4 +312,175 @@ func userError(err error) error {
 	default:
 		return err
 	}
+}
+
+func (a *App) location() *time.Location {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.loc
+}
+
+// collection devuelve la colección conocida con esa ruta. La interfaz solo
+// puede trabajar con colecciones que ha devuelto el descubrimiento.
+func (a *App) collection(path string, wantTasks bool) (dav.Collection, error) {
+	for _, c := range a.collections {
+		if c.Path == path && ((wantTasks && c.Tasks) || (!wantTasks && c.Events)) {
+			return c, nil
+		}
+	}
+	return dav.Collection{}, errors.New("colección desconocida; sincronice")
+}
+
+func (a *App) taskService() (*tasks.Service, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.tasks == nil {
+		return nil, errors.New("sin conexión con el servidor")
+	}
+	return a.tasks, nil
+}
+
+// TaskPage es el resultado de leer una lista.
+type TaskPage struct {
+	Tasks   []tasks.Task `json:"tasks"`
+	Skipped int          `json:"skipped"`
+}
+
+// LoadTasks lee las tareas de una lista.
+func (a *App) LoadTasks(list string) (TaskPage, error) {
+	a.mu.Lock()
+	_, err := a.collection(list, true)
+	a.mu.Unlock()
+	if err != nil {
+		return TaskPage{}, err
+	}
+	svc, err := a.taskService()
+	if err != nil {
+		return TaskPage{}, err
+	}
+	ts, skipped, err := svc.Load(a.ctxOrBackground(), list)
+	if err != nil {
+		a.log.Add("lectura de tareas fallida: %s", errKind(err))
+		return TaskPage{}, userError(err)
+	}
+	if skipped > 0 {
+		a.log.Add("%d recursos de tareas ilegibles", skipped)
+	}
+	return TaskPage{Tasks: ts, Skipped: skipped}, nil
+}
+
+// SaveTask crea o guarda una tarea.
+func (a *App) SaveTask(t tasks.Task) (tasks.Task, error) {
+	a.mu.Lock()
+	_, err := a.collection(t.List, true)
+	a.mu.Unlock()
+	if err != nil {
+		return tasks.Task{}, err
+	}
+	svc, err := a.taskService()
+	if err != nil {
+		return tasks.Task{}, err
+	}
+	out, err := svc.Save(a.ctxOrBackground(), t)
+	if err != nil {
+		a.log.Add("guardado de tarea fallido: %s", errKind(err))
+		return tasks.Task{}, userError(err)
+	}
+	return out, nil
+}
+
+// ToggleTask completa o reabre una tarea.
+func (a *App) ToggleTask(href string) (tasks.ToggleResult, error) {
+	svc, err := a.taskService()
+	if err != nil {
+		return tasks.ToggleResult{}, err
+	}
+	res, err := svc.Toggle(a.ctxOrBackground(), href)
+	if err != nil {
+		a.log.Add("completar tarea fallido: %s", errKind(err))
+		return res, userError(err)
+	}
+	return res, nil
+}
+
+// DeleteTask borra una tarea y sus subtareas.
+func (a *App) DeleteTask(href string) (int, error) {
+	svc, err := a.taskService()
+	if err != nil {
+		return 0, err
+	}
+	n, err := svc.Delete(a.ctxOrBackground(), href)
+	if err != nil {
+		a.log.Add("borrado de tarea fallido: %s", errKind(err))
+		return n, userError(err)
+	}
+	return n, nil
+}
+
+// PreviewQuickAdd interpreta el texto de alta rápida sin crear nada.
+func (a *App) PreviewQuickAdd(text string) []quickadd.Result {
+	now := time.Now().In(a.location())
+	var out []quickadd.Result
+	for _, line := range quickadd.SplitLines(text) {
+		out = append(out, quickadd.Parse(line, now))
+	}
+	return out
+}
+
+// QuickAddResult resume un alta rápida.
+type QuickAddResult struct {
+	Created  int      `json:"created"`
+	Warnings []string `json:"warnings"`
+}
+
+// QuickAdd crea una tarea por línea con la sintaxis de DavTasks.
+func (a *App) QuickAdd(text, list string) (QuickAddResult, error) {
+	res := QuickAddResult{Warnings: []string{}}
+	lines := quickadd.SplitLines(text)
+	if len(lines) > quickadd.MaxLines {
+		return res, errors.New("demasiadas líneas: como máximo 100 tareas de una vez")
+	}
+	a.mu.Lock()
+	_, err := a.collection(list, true)
+	cols := append([]dav.Collection(nil), a.collections...)
+	a.mu.Unlock()
+	if err != nil {
+		return res, err
+	}
+	svc, err := a.taskService()
+	if err != nil {
+		return res, err
+	}
+	now := time.Now().In(a.location())
+	for _, line := range lines {
+		r := quickadd.Parse(line, now)
+		if strings.TrimSpace(r.Title) == "" {
+			res.Warnings = append(res.Warnings, "Línea sin título: "+line)
+			continue
+		}
+		target := list
+		if r.List != "" {
+			found := false
+			for _, c := range cols {
+				if c.Tasks && strings.EqualFold(c.Name, r.List) {
+					target, found = c.Path, true
+					break
+				}
+			}
+			if !found {
+				res.Warnings = append(res.Warnings, "No existe la lista «"+r.List+"»; «"+r.Title+"» se crea en la lista actual")
+			}
+		}
+		t := tasks.Task{List: target, Title: r.Title, Tags: r.Tags, RRule: r.RRule, RepeatFrom: "due",
+			Due: tasks.DateValue{Date: r.Date, Time: r.Time}}
+		if r.Priority != nil {
+			t.Priority = *r.Priority
+		}
+		if _, err := svc.Save(a.ctxOrBackground(), t); err != nil {
+			a.log.Add("alta rápida fallida: %s", errKind(err))
+			return res, userError(err)
+		}
+		res.Created++
+	}
+	return res, nil
 }

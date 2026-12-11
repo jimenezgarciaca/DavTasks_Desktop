@@ -1,5 +1,17 @@
 # Cambios
 
+## 0.3.0
+
+- Tareas: listas, subtareas plegables, prioridad, fechas de inicio y vencimiento con o sin hora, etiquetas, notas y repeticiones.
+
+- Formato compatible con DavTasks para Android: subtareas (RELATED-TO), orden, prioridad, posponer y alarmas se conservan; las propiedades que la app no entiende no se tocan.
+
+- Completar una tarea repetitiva la adelanta a la siguiente fecha con las mismas reglas que DavTasks, incluido "repetir desde la finalización" (X-DAVTASKS-REPEAT-FROM).
+
+- Escrituras condicionales (If-Match): si la tarea ha cambiado en el servidor, no se sobrescribe; se recarga y se avisa.
+
+- Alta rápida con la sintaxis de DavTasks (#etiqueta, @fecha, +Lista, !prioridad, *repetición), vista previa y varias tareas a la vez, una por línea.
+
 ## 0.2.0
 
 - Conexión con el servidor CalDAV: descubrimiento estándar (current-user-principal, calendar-home-set), también desde la raíz del servidor con /.well-known/caldav.
