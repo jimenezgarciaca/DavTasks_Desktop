@@ -69,8 +69,14 @@ jobs:
 
       - name: Módulos verificados y go.mod al día
         run: |
+          if ! go mod tidy -diff > tidy.diff; then
+            # El parche de go.mod y go.sum se publica como anotación para poder
+            # aplicarlo tal cual. Solo lleva nombres de módulos públicos y sus hashes.
+            body="$(sed -e 's/%/%25/g' tidy.diff | awk 'BEGIN { ORS = "%0A" } { print }')"
+            echo "::error title=go mod tidy::${body}"
+            exit 1
+          fi
           go mod verify
-          go mod tidy -diff
 
       - name: Pruebas
         run: go test ./...

@@ -3,6 +3,7 @@ package main
 import (
 	"embed"
 	"log"
+	_ "time/tzdata" // zonas horarias también en Windows, que no trae la base de datos
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
