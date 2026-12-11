@@ -33,6 +33,8 @@ d=open(sys.argv[1],"rb").read(4096)
 pe=struct.unpack_from("<I",d,0x3c)[0]
 print(struct.unpack_from("<H",d,pe+0x5c)[0])' "$bin")"
   [ "$subsystem" = 2 ] || fail "El .exe no es de subsistema GUI (valor $subsystem)"
+  # Wails carga el icono de la ventana del grupo de iconos con ID 3.
+  "$py" .github/scripts/pe_icon_ids.py "$bin" | grep -qx 3 || fail "El .exe no tiene el grupo de iconos 3 que usa Wails"
 fi
 
 echo "Binario correcto: $bin (etiquetas: $tags)"

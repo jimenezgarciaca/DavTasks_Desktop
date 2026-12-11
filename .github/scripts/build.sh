@@ -15,10 +15,9 @@ case "$target" in
       -ldflags "$ldflags" -o dist/davtasks-desktop-linux-amd64 .
     ;;
   windows-amd64)
-    # Icono, datos de versión y manifiesto (DPI y controles comunes) del .exe.
-    go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --manifest gui \
-      --icon build/appicon.png --product-name "DavTasks Desktop" \
-      --file-description "DavTasks Desktop" \
+    # Icono, manifiesto (DPI y controles comunes) y datos de versión del .exe.
+    # El icono va en el recurso 3, que es el que Wails carga para la ventana.
+    go run github.com/tc-hib/go-winres@v0.3.3 make --in build/winres.json --arch amd64 \
       --product-version "$version" --file-version "$version"
     go build -trimpath -buildvcs=false -tags desktop,production \
       -ldflags "$ldflags -H windowsgui" -o dist/davtasks-desktop-windows-amd64.exe .
