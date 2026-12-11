@@ -69,8 +69,21 @@ jobs:
 
       - name: Módulos verificados y go.mod al día
         run: |
+          if ! go mod tidy -diff > tidy.diff; then
+            # El parche de go.mod y go.sum se publica en anotaciones numeradas de
+            # menos de 3000 caracteres (GitHub corta los mensajes largos) para poder
+            # aplicarlo tal cual. Solo lleva nombres de módulos públicos y sus hashes.
+            awk -v max=3000 '
+              { line = $0; gsub(/%/, "%25", line); line = line "%0A" }
+              length(chunk) + length(line) > max { chunks[++n] = chunk; chunk = "" }
+              { chunk = chunk line }
+              END {
+                if (chunk != "") chunks[++n] = chunk
+                for (i = 1; i <= n; i++) printf "::error title=go mod tidy %d/%d::%s\n", i, n, chunks[i]
+              }' tidy.diff
+            exit 1
+          fi
           go mod verify
-          go mod tidy -diff
 
       - name: Pruebas
         run: go test ./...

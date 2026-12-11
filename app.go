@@ -2,26 +2,58 @@ package main
 
 import (
 	"context"
+	"errors"
+	"net"
+	"net/url"
+	"os"
+	"strings"
+	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/appinfo"
+	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/config"
+	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/dav"
+	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/diag"
+	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/netcheck"
 )
 
 // App expone a la interfaz los métodos de Go. Todo lo que se añada aquí queda
 // al alcance del código JavaScript de la ventana.
 type App struct {
 	ctx context.Context
+
+	mu          sync.Mutex
+	store       *config.Store
+	cfg         config.Config
+	client      *dav.Client
+	collections []dav.Collection
+	remembered  bool
+	loc         *time.Location
+	log         diag.Log
 }
 
 // NewApp crea la aplicación.
 func NewApp() *App {
-	return &App{}
+	return &App{loc: time.Local}
 }
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	store, err := config.DefaultStore()
+	if err != nil {
+		a.log.Add("sin directorio de configuración: %v", err)
+		return
+	}
+	a.store = store
+	cfg, err := store.Load()
+	if err != nil {
+		a.log.Add("configuración ilegible")
+		return
+	}
+	a.cfg = cfg
 }
 
 // onSecondInstance trae al frente la ventana abierta cuando se lanza la app otra vez.
@@ -36,4 +68,244 @@ func (a *App) onSecondInstance(_ options.SecondInstanceData) {
 // Version devuelve el nombre y la versión para mostrarlos en la interfaz.
 func (a *App) Version() string {
 	return appinfo.Display()
+}
+
+// SetTimeZone recibe la zona horaria IANA del sistema, que la interfaz obtiene
+// del navegador (en Windows Go no la conoce por su nombre).
+func (a *App) SetTimeZone(name string) {
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		a.log.Add("zona horaria no reconocida")
+		return
+	}
+	a.mu.Lock()
+	a.loc = loc
+	a.mu.Unlock()
+}
+
+// Status es el estado de la conexión que ve la interfaz.
+type Status struct {
+	Configured  bool             `json:"configured"`
+	Connected   bool             `json:"connected"`
+	ServerURL   string           `json:"serverURL"`
+	Username    string           `json:"username"`
+	Remembered  bool             `json:"remembered"`
+	Warning     string           `json:"warning"`
+	Collections []dav.Collection `json:"collections"`
+}
+
+func (a *App) status() Status {
+	return Status{
+		Configured:  a.cfg.ServerURL != "",
+		Connected:   a.client != nil,
+		ServerURL:   a.cfg.ServerURL,
+		Username:    a.cfg.Username,
+		Remembered:  a.remembered,
+		Warning:     netcheck.HTTPWarning(a.cfg.ServerURL, netcheck.DefaultResolver),
+		Collections: a.collections,
+	}
+}
+
+// Start intenta conectar con la configuración y la contraseña guardadas.
+func (a *App) Start() Status {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.cfg.ServerURL == "" || a.client != nil {
+		return a.status()
+	}
+	pass, err := config.LoadPassword(a.cfg)
+	if err != nil {
+		a.log.Add("llavero no disponible: %v", errKind(err))
+	}
+	if pass == "" {
+		return a.status()
+	}
+	a.remembered = true
+	if err := a.connectLocked(a.cfg, pass); err != nil {
+		a.log.Add("conexión automática fallida: %s", errKind(err))
+	}
+	return a.status()
+}
+
+// CheckURL valida la dirección y devuelve el aviso de http:// si procede.
+func (a *App) CheckURL(raw string) (string, error) {
+	u, err := dav.ParseServerURL(raw)
+	if err != nil {
+		return "", err
+	}
+	return netcheck.HTTPWarning(u.String(), netcheck.DefaultResolver), nil
+}
+
+// Connect comprueba las credenciales con el descubrimiento de colecciones y,
+// si funcionan, guarda la configuración y, si se pide, la contraseña en el llavero.
+func (a *App) Connect(serverURL, username, password string, remember bool) (Status, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	u, err := dav.ParseServerURL(serverURL)
+	if err != nil {
+		return a.status(), err
+	}
+	username = strings.TrimSpace(username)
+	if username == "" || password == "" {
+		return a.status(), errors.New("falta el usuario o la contraseña")
+	}
+	cfg := config.Config{ServerURL: u.String(), Username: username}
+	if err := a.connectLocked(cfg, password); err != nil {
+		a.log.Add("conexión fallida: %s", errKind(err))
+		return a.status(), userError(err)
+	}
+	if a.store != nil {
+		if err := a.store.Save(cfg); err != nil {
+			a.log.Add("no se pudo guardar la configuración")
+		}
+	}
+	if old := a.cfg; old != cfg {
+		_ = config.DeletePassword(old)
+	}
+	a.cfg = cfg
+	a.remembered = false
+	if remember {
+		if err := config.SavePassword(cfg, password); err != nil {
+			a.log.Add("llavero no disponible: %s", errKind(err))
+			st := a.status()
+			st.Warning = strings.TrimSpace(st.Warning + " No se ha podido guardar la contraseña en el llavero del sistema: habrá que escribirla al abrir la app.")
+			return st, nil
+		}
+		a.remembered = true
+	} else {
+		_ = config.DeletePassword(cfg)
+	}
+	return a.status(), nil
+}
+
+func (a *App) connectLocked(cfg config.Config, password string) error {
+	c, err := dav.New(cfg.ServerURL, cfg.Username, password)
+	if err != nil {
+		return err
+	}
+	cols, err := c.Discover(a.ctxOrBackground())
+	if err != nil {
+		return err
+	}
+	a.client, a.collections = c, cols
+	a.log.Add("conectado: %d listas de tareas, %d calendarios", count(cols, true), count(cols, false))
+	return nil
+}
+
+// Refresh vuelve a descubrir las colecciones.
+func (a *App) Refresh() (Status, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.client == nil {
+		return a.status(), errors.New("sin conexión con el servidor")
+	}
+	cols, err := a.client.Discover(a.ctxOrBackground())
+	if err != nil {
+		a.log.Add("actualización fallida: %s", errKind(err))
+		return a.status(), userError(err)
+	}
+	a.collections = cols
+	return a.status(), nil
+}
+
+// Forget borra la configuración y la contraseña guardadas y desconecta.
+func (a *App) Forget() (Status, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var errs []error
+	if err := config.DeletePassword(a.cfg); err != nil {
+		errs = append(errs, errors.New("no se pudo borrar la contraseña del llavero"))
+	}
+	if a.store != nil {
+		if err := a.store.Delete(); err != nil {
+			errs = append(errs, errors.New("no se pudo borrar la configuración"))
+		}
+	}
+	a.cfg, a.client, a.collections, a.remembered = config.Config{}, nil, nil, false
+	a.log.Add("conexión olvidada")
+	return a.status(), errors.Join(errs...)
+}
+
+// ExportDiagnostics guarda el informe de diagnóstico donde elija el usuario.
+// Devuelve la ruta, o "" si se cancela.
+func (a *App) ExportDiagnostics() (string, error) {
+	a.mu.Lock()
+	info := diag.Info{
+		Version:     appinfo.Display(),
+		Connected:   a.client != nil,
+		TaskLists:   count(a.collections, true),
+		Calendars:   count(a.collections, false),
+		KeyringUsed: a.remembered,
+	}
+	if u, err := url.Parse(a.cfg.ServerURL); err == nil {
+		info.Scheme = u.Scheme
+		info.PrivateNet = netcheck.HTTPWarning("http://"+u.Host, netcheck.DefaultResolver) == ""
+	}
+	report := a.log.Report(info)
+	a.mu.Unlock()
+
+	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           "Guardar informe de diagnóstico",
+		DefaultFilename: "davtasks-desktop-diagnostico.txt",
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	if err := os.WriteFile(path, []byte(report), 0o600); err != nil {
+		return "", errors.New("no se pudo guardar el informe")
+	}
+	return path, nil
+}
+
+func (a *App) ctxOrBackground() context.Context {
+	if a.ctx != nil {
+		return a.ctx
+	}
+	return context.Background()
+}
+
+func count(cols []dav.Collection, tasks bool) int {
+	n := 0
+	for _, c := range cols {
+		if (tasks && c.Tasks) || (!tasks && c.Events) {
+			n++
+		}
+	}
+	return n
+}
+
+// errKind resume un error sin direcciones ni usuarios, para el diagnóstico.
+func errKind(err error) string {
+	var netErr net.Error
+	switch {
+	case err == nil:
+		return "sin error"
+	case errors.Is(err, dav.ErrAuth):
+		return "credenciales rechazadas"
+	case errors.Is(err, dav.ErrConflict):
+		return "conflicto de versión"
+	case errors.Is(err, dav.ErrNotFound):
+		return "no encontrado"
+	case errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()):
+		return "tiempo de espera agotado"
+	case errors.As(err, &netErr):
+		return "error de red"
+	default:
+		return "error del servidor o de formato"
+	}
+}
+
+// userError traduce los errores de red a un mensaje para el usuario.
+func userError(err error) error {
+	var netErr net.Error
+	switch {
+	case errors.Is(err, dav.ErrAuth):
+		return dav.ErrAuth
+	case errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()):
+		return errors.New("el servidor no responde; compruebe la dirección y la conexión (Tailscale)")
+	case errors.As(err, &netErr):
+		return errors.New("no se puede llegar al servidor; compruebe la dirección y la conexión (Tailscale)")
+	default:
+		return err
+	}
 }

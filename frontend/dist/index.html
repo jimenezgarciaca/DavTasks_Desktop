@@ -10,35 +10,87 @@
 <body>
   <nav class="rail" aria-label="Secciones">
     <button class="rail-item" data-view="tareas" aria-current="page">
-      <span class="rail-icon">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>
-      </span>
+      <span class="rail-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></span>
       <span class="rail-label">Tareas</span>
     </button>
     <button class="rail-item" data-view="calendario">
-      <span class="rail-icon">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V10h14zm0-12H5V6h14z"/></svg>
-      </span>
+      <span class="rail-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V10h14zm0-12H5V6h14z"/></svg></span>
       <span class="rail-label">Calendario</span>
+    </button>
+    <button class="rail-item" data-view="ajustes">
+      <span class="rail-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1L11 21h4l.4-2.9a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></span>
+      <span class="rail-label">Ajustes</span>
     </button>
   </nav>
 
   <main>
     <header class="top-bar">
       <h1 id="titulo">Tareas</h1>
+      <span class="spacer"></span>
+      <button id="btn-sync" class="icon-button" title="Sincronizar" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4V1L8 5l4 4V6a6 6 0 0 1 6 6 6 6 0 0 1-.7 2.8l1.5 1.5A8 8 0 0 0 12 4zm0 14a6 6 0 0 1-6-6 6 6 0 0 1 .7-2.8L5.2 7.7A8 8 0 0 0 12 20v3l4-4-4-4z"/></svg>
+      </button>
     </header>
 
-    <section class="content">
+    <!-- Conexión: se muestra mientras no hay servidor conectado. -->
+    <section id="view-conexion" class="content view" hidden>
+      <form id="form-conexion" class="card form" autocomplete="off">
+        <h2>Conectar con el servidor CalDAV</h2>
+        <p class="hint">Por ejemplo https://servidor.example.com/dav/ para Davis. Con la raíz del servidor también se intenta el descubrimiento automático.</p>
+        <label class="field"><span>Dirección del servidor</span><input id="cx-url" type="url" required spellcheck="false"></label>
+        <p id="cx-aviso" class="warning" hidden></p>
+        <label class="field"><span>Usuario</span><input id="cx-user" type="text" required spellcheck="false"></label>
+        <label class="field"><span>Contraseña</span><input id="cx-pass" type="password" required></label>
+        <label class="check"><input id="cx-recordar" type="checkbox" checked> Recordar la contraseña en el llavero del sistema</label>
+        <p id="cx-error" class="error" hidden></p>
+        <div class="actions"><button id="cx-enviar" class="filled" type="submit">Conectar</button></div>
+      </form>
+    </section>
+
+    <section id="view-tareas" class="content view"></section>
+    <section id="view-calendario" class="content view" hidden></section>
+
+    <section id="view-ajustes" class="content view" hidden>
       <div class="card">
-        <h2>Sin servidor configurado</h2>
-        <p id="mensaje">La conexión con el servidor CalDAV llega en la versión 0.2.</p>
+        <h2>Conexión</h2>
+        <dl class="datos">
+          <dt>Servidor</dt><dd id="aj-url">—</dd>
+          <dt>Usuario</dt><dd id="aj-user">—</dd>
+          <dt>Contraseña</dt><dd id="aj-pass">—</dd>
+          <dt>Estado</dt><dd id="aj-estado">—</dd>
+        </dl>
+        <p id="aj-aviso" class="warning" hidden></p>
+        <div class="actions">
+          <button id="aj-olvidar" class="text">Olvidar conexión</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Colecciones del servidor</h2>
+        <ul id="aj-colecciones" class="plain-list"></ul>
+      </div>
+      <div class="card">
+        <h2>Diagnóstico</h2>
+        <p class="hint">El informe no incluye la dirección del servidor, el usuario ni el contenido de tareas o eventos.</p>
+        <div class="actions"><button id="aj-diag" class="tonal">Exportar informe</button></div>
       </div>
     </section>
 
     <footer class="status">
       <span id="version">DavTasks Desktop</span>
+      <span class="spacer"></span>
+      <span id="estado-conexion"></span>
     </footer>
   </main>
+
+  <div id="snackbar" class="snackbar" role="status" hidden></div>
+
+  <dialog id="confirmar" class="dialog">
+    <p id="confirmar-texto"></p>
+    <div class="actions">
+      <button id="confirmar-no" class="text" type="button">Cancelar</button>
+      <button id="confirmar-si" class="filled" type="button">Aceptar</button>
+    </div>
+  </dialog>
 
   <script src="app.js"></script>
 </body>
