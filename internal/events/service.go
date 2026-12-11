@@ -9,6 +9,7 @@ import (
 
 	"github.com/emersion/go-ical"
 
+	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/alarms"
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/dav"
 )
 
@@ -211,4 +212,24 @@ func (s *Service) Delete(ctx context.Context, href, scope, recurrenceID string) 
 	}
 	delete(s.items, href)
 	return nil
+}
+
+// Alarms lee del servidor los eventos que pueden avisar en (from, to] y
+// devuelve sus avisos.
+func (s *Service) Alarms(ctx context.Context, calendars []string, from, to time.Time) ([]alarms.Alarm, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	loc := s.loc()
+	var out []alarms.Alarm
+	for _, c := range calendars {
+		objs, _, err := s.store.QueryRange(ctx, c, ical.CompEvent, from.AddDate(0, 0, -1), to.AddDate(0, 0, 8))
+		if err != nil {
+			return nil, err
+		}
+		for _, o := range objs {
+			s.items[o.Path] = &item{calendar: c, obj: o}
+			out = append(out, Alarms(o.Path, o.Cal, from, to, loc)...)
+		}
+	}
+	return out, nil
 }

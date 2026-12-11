@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -14,12 +16,14 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/alarms"
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/appinfo"
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/config"
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/dav"
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/diag"
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/events"
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/netcheck"
+	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/notify"
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/quickadd"
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/subs"
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/tasks"
@@ -41,6 +45,9 @@ type App struct {
 	tasks       *tasks.Service
 	events      *events.Service
 	subs        *subs.Manager
+	sched       *notify.Scheduler
+	notifyOK    bool
+	stop        context.CancelFunc
 }
 
 // NewApp crea la aplicación.
@@ -62,6 +69,7 @@ func (a *App) startup(ctx context.Context) {
 	} else {
 		a.subs = m
 	}
+	a.startNotifications(ctx, store.Dir)
 	cfg, err := store.Load()
 	if err != nil {
 		a.log.Add("configuración ilegible")
@@ -221,6 +229,9 @@ func (a *App) Refresh() (Status, error) {
 		return a.status(), userError(err)
 	}
 	a.collections = cols
+	if a.sched != nil {
+		a.sched.RequestRefresh()
+	}
 	return a.status(), nil
 }
 
@@ -674,6 +685,134 @@ func (a *App) DeleteEvent(href, scope, recurrenceID string) error {
 	if err := svc.Delete(a.ctxOrBackground(), href, scope, recurrenceID); err != nil {
 		a.log.Add("borrado de evento fallido: %s", errKind(err))
 		return userError(err)
+	}
+	return nil
+}
+
+// --- Avisos ---
+
+// startNotifications prepara los avisos del sistema y arranca el planificador.
+func (a *App) startNotifications(ctx context.Context, dir string) {
+	if err := runtime.InitializeNotifications(ctx); err != nil {
+		a.log.Add("avisos del sistema no disponibles: %s", errKind(err))
+	} else {
+		a.notifyOK = true
+	}
+	a.sched = notify.New(dir, a.collectAlarms, a.todaySummary, a.sendNotice)
+	a.sched.OnLoaded(func() { runtime.EventsEmit(ctx, "sincronizado") })
+	runCtx, cancel := context.WithCancel(ctx)
+	a.stop = cancel
+	go a.sched.Run(runCtx)
+}
+
+func (a *App) shutdown(ctx context.Context) {
+	if a.stop != nil {
+		a.stop()
+	}
+	if a.notifyOK {
+		runtime.CleanupNotifications(ctx)
+	}
+}
+
+// collectAlarms lee del servidor las tareas y los eventos y devuelve los
+// avisos en (from, to]. Las suscripciones no avisan.
+func (a *App) collectAlarms(ctx context.Context, from, to time.Time) ([]alarms.Alarm, error) {
+	a.mu.Lock()
+	ts, es := a.tasks, a.events
+	var lists, cals []string
+	for _, c := range a.collections {
+		if c.Tasks {
+			lists = append(lists, c.Path)
+		}
+		if c.Events {
+			cals = append(cals, c.Path)
+		}
+	}
+	a.mu.Unlock()
+	if ts == nil || es == nil {
+		return nil, errors.New("sin conexión")
+	}
+	for _, l := range lists {
+		if _, _, err := ts.Load(ctx, l); err != nil {
+			a.log.Add("avisos: lectura de tareas fallida: %s", errKind(err))
+			return nil, err
+		}
+	}
+	out := ts.Alarms(from, to)
+	evs, err := es.Alarms(ctx, cals, from, to)
+	if err != nil {
+		a.log.Add("avisos: lectura de eventos fallida: %s", errKind(err))
+		return nil, err
+	}
+	return append(out, evs...), nil
+}
+
+func (a *App) todaySummary(now time.Time) (notify.Notice, bool) {
+	a.mu.Lock()
+	ts := a.tasks
+	a.mu.Unlock()
+	if ts == nil {
+		return notify.Notice{}, false
+	}
+	r := ts.DueToday(now)
+	if r.Count == 0 {
+		return notify.Notice{}, false
+	}
+	title := fmt.Sprintf("Tareas para hoy: %d", r.Count)
+	if r.Overdue > 0 {
+		title += fmt.Sprintf(" (%d vencidas)", r.Overdue)
+	}
+	body := strings.Join(r.Titles, " · ")
+	if r.Count > len(r.Titles) {
+		body += fmt.Sprintf(" y %d más", r.Count-len(r.Titles))
+	}
+	return notify.Notice{ID: "resumen-" + now.Format("2006-01-02"), Title: title, Body: body}, true
+}
+
+// sendNotice muestra un aviso. El identificador es un resumen del interno,
+// para no dejar rutas del servidor en el registro de avisos del sistema.
+func (a *App) sendNotice(n notify.Notice) error {
+	if !a.notifyOK || a.ctx == nil {
+		return errors.New("avisos no disponibles")
+	}
+	sum := sha256.Sum256([]byte(n.ID))
+	err := runtime.SendNotification(a.ctx, runtime.NotificationOptions{
+		ID:    hex.EncodeToString(sum[:8]),
+		Title: n.Title,
+		Body:  n.Body,
+	})
+	if err != nil {
+		a.log.Add("aviso no mostrado: %s", errKind(err))
+	}
+	return err
+}
+
+// NotifyStatus es lo que la interfaz enseña en Ajustes.
+type NotifyStatus struct {
+	Enabled   bool `json:"enabled"`
+	Available bool `json:"available"`
+}
+
+// NotificationStatus dice si los avisos están activados y disponibles.
+func (a *App) NotificationStatus() NotifyStatus {
+	if a.sched == nil {
+		return NotifyStatus{}
+	}
+	return NotifyStatus{Enabled: a.sched.Enabled(), Available: a.notifyOK}
+}
+
+// SetNotifications activa o desactiva los avisos.
+func (a *App) SetNotifications(on bool) NotifyStatus {
+	if a.sched != nil {
+		a.sched.SetEnabled(on)
+	}
+	return a.NotificationStatus()
+}
+
+// TestNotification muestra un aviso de prueba.
+func (a *App) TestNotification() error {
+	if err := a.sendNotice(notify.Notice{ID: "prueba", Title: "DavTasks Desktop", Body: "Los avisos funcionan."}); err != nil {
+		return errors.New("el sistema no ha mostrado el aviso")
 	}
 	return nil
 }

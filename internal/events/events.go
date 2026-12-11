@@ -224,6 +224,13 @@ var untilDate = regexp.MustCompile(`(?i)UNTIL=\d{8}(;|$)`)
 
 // Expand devuelve las ocurrencias del recurso que se solapan con [from, to).
 func Expand(href, calendar string, cal *ical.Calendar, from, to time.Time, loc *time.Location) ([]Event, error) {
+	return expand(href, calendar, cal, from, to, loc, nil)
+}
+
+// expand es Expand con una función que recibe, además, el componente de cada
+// ocurrencia (para las alarmas).
+func expand(href, calendar string, cal *ical.Calendar, from, to time.Time, loc *time.Location,
+	hook func(comp *ical.Component, start, end moment, ev Event)) ([]Event, error) {
 	master, overrides := split(cal)
 	if master == nil && len(overrides) == 0 {
 		return nil, errors.New("recurso sin eventos")
@@ -240,6 +247,9 @@ func Expand(href, calendar string, cal *ical.Calendar, from, to time.Time, loc *
 		ev.Start = format(start.t, start.allDay, loc)
 		ev.End = format(end.t, start.allDay, loc)
 		out = append(out, ev)
+		if hook != nil {
+			hook(comp, start, end, ev)
+		}
 	}
 
 	if master == nil {

@@ -184,6 +184,13 @@ async function sincronizar() {
   }
 }
 
+function pintarAvisos(st) {
+  $("aj-avisos").checked = !!st.enabled;
+  $("aj-avisos").disabled = !st.available;
+  $("aj-avisos-prueba").disabled = !st.available || !st.enabled;
+  $("aj-avisos-no").hidden = !!st.available;
+}
+
 async function iniciar() {
   for (const b of document.querySelectorAll(".rail-item")) {
     b.addEventListener("click", () => mostrar(b.dataset.view));
@@ -193,6 +200,16 @@ async function iniciar() {
   $("aj-olvidar").addEventListener("click", olvidar);
   $("aj-diag").addEventListener("click", exportarDiagnostico);
   $("btn-sync").addEventListener("click", sincronizar);
+  $("aj-avisos").addEventListener("change", async (e) => {
+    pintarAvisos(await api.SetNotifications(e.target.checked));
+  });
+  $("aj-avisos-prueba").addEventListener("click", async () => {
+    try {
+      await api.TestNotification();
+    } catch (e) {
+      avisar(mensajeError(e));
+    }
+  });
 
   // Sin menú contextual del navegador ni recarga con F5.
   document.addEventListener("contextmenu", (e) => e.preventDefault());
@@ -209,6 +226,16 @@ async function iniciar() {
   try {
     await api.SetTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
   } catch (e) { /* se queda la zona local de Go */ }
+  api.NotificationStatus().then(pintarAvisos).catch(() => {});
+  // Lectura periódica del servidor (cada 5 minutos, desde Go): se refresca la
+  // vista abierta si no hay un diálogo abierto.
+  if (window.runtime && window.runtime.EventsOn) {
+    window.runtime.EventsOn("sincronizado", () => {
+      if (document.querySelector("dialog[open]")) return;
+      const v = vistas[estado.vista];
+      if (estado.status && estado.status.connected && v && v.refrescar) v.refrescar();
+    });
+  }
   setText("estado-conexion", "Conectando…");
   try {
     aplicarStatus(await api.Start());

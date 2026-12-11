@@ -34,6 +34,7 @@ func main() {
 		},
 		BackgroundColour: &options.RGBA{R: 254, G: 247, B: 255, A: 255},
 		OnStartup:        app.startup,
+		OnShutdown:       app.shutdown,
 		Bind: []interface{}{
 			app,
 		},
