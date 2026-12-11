@@ -1,5 +1,17 @@
 # Cambios
 
+## 1.0.0
+
+- Avisos del sistema con la app abierta: alarmas de eventos (VALARM, por ocurrencia), recordatorios de tareas, tareas con hora de vencimiento y resumen diario a las 9:00 de las tareas de hoy y vencidas. Más de tres avisos a la vez se agrupan en uno.
+
+- Se respetan el pospuesto y el último aviso atendido que escribe DavTasks, para no repetir en el escritorio lo ya atendido en el móvil.
+
+- Lectura del servidor cada 5 minutos, con refresco de la vista abierta.
+
+- Ajustes: activar o desactivar los avisos y probarlos.
+
+- Lista de tareas con más contraste: cada tarea en su tarjeta, prioridad en el color del círculo como en DavTasks, fecha vencida y de hoy resaltadas, etiquetas con #.
+
 ## 0.5.0
 
 - Suscripciones a calendarios iCal por URL (https:// o webcal://), en solo lectura: festivos, calendarios compartidos por enlace. Se actualizan cada 30 minutos o al sincronizar.
