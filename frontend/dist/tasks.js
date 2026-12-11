@@ -460,6 +460,7 @@ vistas.tareas = {
     else pintar();
   },
   async sincronizar() { await cargar(); },
+  refrescar() { if (this.construida && !T.loading) cargar(); },
   status(st) {
     if (!st.connected) { T.list = null; T.tasks = []; return; }
     if (T.list && !listasDeTareas().some((c) => c.path === T.list)) { T.list = null; T.tasks = []; }

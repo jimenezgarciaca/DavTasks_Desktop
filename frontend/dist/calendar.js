@@ -486,4 +486,5 @@ vistas.calendario = {
   status() {
     if (this.construida) pintarCalendarios();
   },
+  refrescar() { if (this.construida) C.cal.refetchEvents(); },
 };
