@@ -2,7 +2,7 @@
 
 Aplicación de escritorio para gestionar tareas (VTODO) y calendario (VEVENT) de un servidor CalDAV como [Davis](https://github.com/tchapi/davis). Compatible con la forma en que DavTasks guarda las tareas en Android.
 
-Estado: versión 0.1, solo la ventana. La conexión con el servidor llega en la 0.2.
+Estado: versión 0.4. Tareas (listas, subtareas, repeticiones, alta rápida) y calendario (mes, semana, día, agenda; eventos con repetición).
 
 ## Descarga
 
@@ -19,3 +19,5 @@ Go 1.26 y [Wails v2](https://wails.io), sin la CLI de Wails. Los pasos exactos e
 ## Licencia
 
 MIT. Ver `LICENSE`.
+
+Incluye [FullCalendar](https://fullcalendar.io) 6.1.22 (MIT) en `frontend/dist/vendor/`, con su licencia.
