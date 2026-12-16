@@ -2,6 +2,8 @@ module github.com/jimenezgarciaca/DavTasks_Desktop
 
 go 1.26.0
 
+toolchain go1.26.12
+
 require (
 	github.com/emersion/go-ical v0.0.0-20261112170022-46c5b53a1723
 	github.com/emersion/go-webdav v0.8.1

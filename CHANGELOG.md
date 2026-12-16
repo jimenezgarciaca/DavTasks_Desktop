@@ -1,5 +1,9 @@
 # Cambios
 
+## 1.0.1
+
+- Compilado con Go 1.26.12 en lugar de 1.26.0, con las correcciones de seguridad acumuladas. Sin cambios en la app.
+
 ## 1.0.0
 
 - Avisos del sistema con la app abierta: alarmas de eventos (VALARM, por ocurrencia), recordatorios de tareas, tareas con hora de vencimiento y resumen diario a las 9:00 de las tareas de hoy y vencidas. Más de tres avisos a la vez se agrupan en uno.
