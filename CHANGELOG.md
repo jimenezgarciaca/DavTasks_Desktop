@@ -1,5 +1,17 @@
 # Cambios
 
+## 1.1.0
+
+- Filtros de tareas en el panel lateral: búsqueda (título, notas y etiquetas, sin distinguir tildes), vencimiento (vencidas, hoy, próximos 7 días, este mes, próximo mes, sin fecha), prioridad y etiquetas. Cada desplegable admite varias opciones; dentro de un filtro basta una, entre filtros se exigen todas.
+
+- Orden por vencimiento, prioridad, título o el manual de DavTasks, también en el panel.
+
+- El filtro y el orden se recuerdan por lista. Solo cambian la vista: no se escribe nada en el servidor.
+
+- Una tarea que no cumple los filtros se muestra atenuada si alguna de sus subtareas los cumple.
+
+- El cuadro de alta queda fijo arriba y solo la lista hace scroll.
+
 ## 1.0.1
 
 - Compilado con Go 1.26.12 en lugar de 1.26.0, con las correcciones de seguridad acumuladas. Sin cambios en la app.
