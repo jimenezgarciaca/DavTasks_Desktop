@@ -1,5 +1,13 @@
 # Cambios
 
+## 1.1.1
+
+- Desplegables de filtro: flecha hacia un lado cerrado y hacia abajo abierto; volver a pulsar el botón lo cierra (antes se volvía a abrir).
+
+- El buscador va encima de "Filtrar" y no cuenta como filtro: "Quitar" no lo borra y no se guarda al cerrar la app.
+
+- Etiquetas sin "#" en el filtro.
+
 ## 1.1.0
 
 - Filtros de tareas en el panel lateral: búsqueda (título, notas y etiquetas, sin distinguir tildes), vencimiento (vencidas, hoy, próximos 7 días, este mes, próximo mes, sin fecha), prioridad y etiquetas. Cada desplegable admite varias opciones; dentro de un filtro basta una, entre filtros se exigen todas.

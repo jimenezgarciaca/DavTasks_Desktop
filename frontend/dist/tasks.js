@@ -5,7 +5,8 @@
 const T = {
   list: null,
   tasks: [],
-  filtros: null, // Filtros.vacio() de la lista actual
+  filtros: null, // Filtros.vacio() de la lista actual (se guarda por lista)
+  busqueda: "", // texto del buscador: no es un filtro y no se guarda
   loading: false,
   editing: null,
   menu: null, // desplegable abierto
@@ -92,13 +93,13 @@ function construirVista() {
     el("aside", { class: "listas panel-filtros", "aria-label": "Listas y filtros" },
       el("div", { class: "listas-titulo", text: "Listas" }),
       el("nav", { id: "t-listas" }),
-      el("div", { class: "filtros-titulo" },
-        el("span", { id: "t-recuento", text: "Filtros" }),
-        el("button", { type: "button", class: "text small", id: "t-quitar", text: "Quitar", onclick: quitarFiltros })),
       el("label", { class: "buscar" },
         iconoSVG("M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z"),
         el("span", { class: "oculto", text: "Buscar" }),
         el("input", { type: "search", id: "t-buscar", placeholder: "Buscar", spellcheck: "false", oninput: buscar })),
+      el("div", { class: "filtros-titulo" },
+        el("span", { id: "t-recuento", text: "Filtrar" }),
+        el("button", { type: "button", class: "text small", id: "t-quitar", text: "Quitar", onclick: quitarFiltros })),
       desplegable("vencimiento", "Vencimiento"),
       desplegable("prioridad", "Prioridad"),
       desplegable("etiquetas", "Etiquetas"),
@@ -129,7 +130,7 @@ function construirVista() {
         el("div", { id: "t-aviso", class: "warning", hidden: true })),
       el("ul", { id: "t-lista", class: "task-list" })));
   document.addEventListener("mousedown", (e) => {
-    if (T.menu && !T.menu.contains(e.target)) cerrarMenu();
+    if (T.menu && !T.menu.parentNode.contains(e.target)) cerrarMenu();
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && T.menu) { e.stopPropagation(); cerrarMenu(); }
@@ -143,9 +144,7 @@ function claveFiltros() { return "filtros:" + (T.list || ""); }
 function cargarFiltros() {
   let guardado = null;
   try { guardado = JSON.parse(prefs.get(claveFiltros()) || "null"); } catch (e) { guardado = null; }
-  T.filtros = Filtros.normalizar(guardado);
-  const b = $("t-buscar");
-  if (b) b.value = T.filtros.texto;
+  T.filtros = Object.assign(Filtros.normalizar(guardado), { texto: "" });
   const c = $("t-completadas");
   if (c) c.checked = T.filtros.completadas;
 }
@@ -163,7 +162,6 @@ function cambiarFiltro(cambios) {
 function quitarFiltros() {
   const orden = T.filtros.orden;
   T.filtros = Object.assign(Filtros.vacio(), { orden });
-  $("t-buscar").value = "";
   $("t-completadas").checked = false;
   guardarFiltros();
   pintar();
@@ -173,14 +171,14 @@ let buscarTimer = null;
 function buscar(e) {
   clearTimeout(buscarTimer);
   const v = e.target.value;
-  buscarTimer = setTimeout(() => cambiarFiltro({ texto: v }), 150);
+  buscarTimer = setTimeout(() => { T.busqueda = v; pintar(); }, 150);
 }
 
 // desplegable crea el botón de un filtro; el menú se construye al abrirlo.
 function desplegable(tipo, etiqueta) {
   const boton = el("button", { type: "button", class: "desplegable-boton", id: "t-dd-" + tipo, "aria-haspopup": "true", "aria-expanded": "false",
     onclick: (e) => { e.stopPropagation(); T.menu && T.menu.dataset.tipo === tipo ? cerrarMenu() : abrirMenu(tipo, boton); } },
-    el("span", { class: "valor" }), iconoSVG("M7 10l5 5 5-5z"));
+    el("span", { class: "valor" }), iconoSVG("M10 7l5 5-5 5z"));
   return el("div", { class: "desplegable" }, el("span", { class: "desplegable-etiqueta", text: etiqueta }), boton);
 }
 
@@ -190,10 +188,10 @@ function opcionesDe(tipo) {
     case "vencimiento": return Filtros.VENCIMIENTO.map((o) => ({ id: o.id, texto: o.texto, n: r.vencimiento[o.id] }));
     case "prioridad": return Filtros.PRIORIDAD.map((o) => ({ id: o.id, texto: o.texto, n: r.prioridad[o.id] }));
     case "etiquetas": {
-      const ops = r.etiquetas.map((e) => ({ id: e.nombre, texto: "#" + e.nombre, n: e.n }));
+      const ops = r.etiquetas.map((e) => ({ id: e.nombre, texto: e.nombre, n: e.n }));
       // Una etiqueta elegida que ya no usa ninguna tarea sigue en el menú para poder quitarla.
       for (const e of T.filtros.etiquetas) {
-        if (!ops.some((o) => Filtros.sinTildes(o.id) === Filtros.sinTildes(e))) ops.push({ id: e, texto: "#" + e, n: 0 });
+        if (!ops.some((o) => Filtros.sinTildes(o.id) === Filtros.sinTildes(e))) ops.push({ id: e, texto: e, n: 0 });
       }
       return ops;
     }
@@ -253,7 +251,7 @@ function textoDesplegable(tipo) {
   const sel = elegidas(tipo);
   if (tipo === "orden") return (Filtros.ORDEN.find((o) => o.id === sel[0]) || Filtros.ORDEN[0]).texto;
   if (!sel.length) return "Todas";
-  const nombres = tipo === "etiquetas" ? sel.map((x) => "#" + x)
+  const nombres = tipo === "etiquetas" ? sel.slice()
     : sel.map((id) => ((tipo === "vencimiento" ? Filtros.VENCIMIENTO : Filtros.PRIORIDAD).find((o) => o.id === id) || {}).texto);
   return nombres.join(", ");
 }
@@ -268,7 +266,8 @@ function pintarFiltros(total, mostradas) {
     b.classList.toggle("activo", tipo !== "orden" && elegidas(tipo).length > 0);
   }
   const activos = Filtros.activos(T.filtros);
-  setText("t-recuento", activos ? "Filtros · " + mostradas + " de " + total : "Filtros");
+  const buscando = T.busqueda.trim() !== "";
+  setText("t-recuento", activos || buscando ? "Filtrar · " + mostradas + " de " + total : "Filtrar");
   $("t-quitar").hidden = !activos && !T.filtros.completadas;
   if (T.menu) {
     // Actualiza los recuentos del menú abierto sin cerrarlo.
@@ -328,8 +327,9 @@ function pintar() {
   const ul = $("t-lista");
   if (!ul || !T.filtros) return;
   ul.replaceChildren();
-  const res = Filtros.aplicar(T.tasks, T.filtros, new Date());
-  const filtrando = Filtros.activos(T.filtros) > 0;
+  const vista = Object.assign({}, T.filtros, { texto: T.busqueda });
+  const res = Filtros.aplicar(T.tasks, vista, new Date());
+  const filtrando = Filtros.activos(vista) > 0;
   const añadir = (n, nivel) => {
     const t = n.task;
     // Con filtros activos se muestran las subtareas que cumplen aunque el padre esté plegado.
@@ -340,7 +340,7 @@ function pintar() {
   for (const n of res.arbol) añadir(n, 0);
   if (!ul.children.length) {
     let texto = "Elija una lista.";
-    if (T.list) texto = filtrando ? "Ninguna tarea cumple los filtros." : "No hay tareas" + (T.filtros.completadas ? "" : " pendientes") + " en esta lista.";
+    if (T.list) texto = filtrando ? (T.busqueda.trim() ? "Ninguna tarea coincide con la búsqueda y los filtros." : "Ninguna tarea cumple los filtros.") : "No hay tareas" + (T.filtros.completadas ? "" : " pendientes") + " en esta lista.";
     ul.append(el("li", { class: "vacia", text: texto }));
   }
   pintarFiltros(res.total, res.mostradas);

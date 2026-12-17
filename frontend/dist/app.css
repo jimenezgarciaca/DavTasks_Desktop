@@ -320,9 +320,9 @@ button.text:hover, button.outlined:hover { background: color-mix(in srgb, var(--
 .cabecera-fija { flex: none; padding-bottom: 10px; border-bottom: 1px solid var(--md-outline-variant); }
 .oculto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-.filtros-titulo { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; padding: 0 0 0 12px; font-size: 12px; font-weight: 500; color: var(--md-on-surface-variant); min-height: 28px; }
+.filtros-titulo { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; padding: 0 0 0 12px; font-size: 12px; font-weight: 500; color: var(--md-on-surface-variant); min-height: 28px; }
 button.text.small { height: 28px; padding: 0 8px; font-size: 12px; }
-.buscar { display: flex; align-items: center; gap: 6px; height: 38px; margin: 2px 0 4px; padding: 0 12px; border-radius: 19px; background: var(--md-surface-container-high); color: var(--md-on-surface-variant); }
+.buscar { display: flex; align-items: center; gap: 6px; height: 38px; margin: 12px 0 0; padding: 0 12px; border-radius: 19px; background: var(--md-surface-container-high); color: var(--md-on-surface-variant); }
 .buscar svg { width: 18px; height: 18px; fill: currentColor; flex: none; }
 .buscar input { flex: 1; min-width: 0; border: 0; background: none; color: var(--md-on-surface); font: inherit; font-size: 14px; outline: none; padding: 0; height: auto; }
 .desplegable { position: relative; display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
@@ -335,6 +335,7 @@ button.text.small { height: 28px; padding: 0 8px; font-size: 12px; }
 }
 .desplegable-boton .valor { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .desplegable-boton svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
+.desplegable-boton[aria-expanded="true"] svg { transform: rotate(90deg); }
 .desplegable-boton.activo { background: var(--md-secondary-container); color: var(--md-on-secondary-container); border-color: transparent; font-weight: 600; }
 .desplegable-boton[aria-expanded="true"] { border-color: var(--md-primary); }
 .menu-filtro {
