@@ -88,6 +88,17 @@ jobs:
       - name: Pruebas
         run: go test ./...
 
+      - name: Pruebas de la interfaz
+        if: runner.os == 'Linux'
+        run: node --test frontend/test/*.test.js
+
+      - name: Versión de Go al día
+        if: runner.os == 'Linux'
+        shell: bash
+        # Dependabot no actualiza la línea toolchain de go.mod: aviso (no error)
+        # si hay una versión de corrección más nueva de la misma rama.
+        run: .github/scripts/check-go-version.sh
+
       - name: go vet
         run: |
           if [ "$RUNNER_OS" = Linux ]; then tags=desktop,production,webkit2_41; else tags=desktop,production; fi
