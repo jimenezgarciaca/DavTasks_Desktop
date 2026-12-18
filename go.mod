@@ -9,7 +9,7 @@ require (
 	github.com/emersion/go-webdav v0.8.1
 	github.com/teambition/rrule-go v1.8.2
 	github.com/wailsapp/wails/v2 v2.17.2
-	github.com/zalando/go-keyring v0.2.8
+	github.com/zalando/go-keyring v0.2.9
 )
 
 require (
