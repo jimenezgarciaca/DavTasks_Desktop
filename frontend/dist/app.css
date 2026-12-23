@@ -445,6 +445,9 @@ button.chip.sugerida { cursor: pointer; border: 1px dashed var(--md-primary); }
 
 .dialog.ancho { width: min(640px, 92vw); max-width: none; }
 .editor { display: flex; flex-direction: column; }
+.task .papelera { opacity: 0; color: var(--md-on-surface-variant); }
+.task:hover .papelera, .task .papelera:focus-visible { opacity: 1; }
+.task .papelera:hover { color: var(--md-error); }
 .fila2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 button.text.peligro { color: var(--md-error); }
 button.filled.peligro { background: var(--md-error); color: var(--md-surface); }

@@ -1,5 +1,9 @@
 # Cambios
 
+## 1.3.1
+
+- Papelera en las tareas completadas (al pasar el ratón) para borrarlas sin abrir el editor, con la misma confirmación.
+
 ## 1.3.0
 
 - "Borrar completadas…" en el panel lateral: borra de la lista abierta las completadas hace más de 1 o de 3 meses, tras confirmar cuántas son.
