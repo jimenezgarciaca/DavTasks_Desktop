@@ -404,6 +404,7 @@ func (a *App) SaveTask(t tasks.Task) (tasks.Task, error) {
 	if err != nil {
 		return tasks.Task{}, err
 	}
+	t.Tags = tasks.CanonicalTags(t.Tags, svc.Tags())
 	out, err := svc.Save(a.ctxOrBackground(), t)
 	if err != nil {
 		a.log.Add("guardado de tarea fallido: %s", errKind(err))
@@ -443,11 +444,26 @@ func (a *App) DeleteTask(href string) (int, error) {
 // PreviewQuickAdd interpreta el texto de alta rápida sin crear nada.
 func (a *App) PreviewQuickAdd(text string) []quickadd.Result {
 	now := time.Now().In(a.location())
+	var known []tasks.TagCount
+	if svc, err := a.taskService(); err == nil {
+		known = svc.Tags()
+	}
 	var out []quickadd.Result
 	for _, line := range quickadd.SplitLines(text) {
-		out = append(out, quickadd.Parse(line, now))
+		r := quickadd.Parse(line, now)
+		r.Tags = tasks.CanonicalTags(r.Tags, known)
+		out = append(out, r)
 	}
 	return out
+}
+
+// ListTags devuelve las etiquetas usadas en las listas leídas, por uso.
+func (a *App) ListTags() []tasks.TagCount {
+	svc, err := a.taskService()
+	if err != nil {
+		return []tasks.TagCount{}
+	}
+	return svc.Tags()
 }
 
 // QuickAddResult resume un alta rápida.
@@ -475,8 +491,10 @@ func (a *App) QuickAdd(text, list string) (QuickAddResult, error) {
 		return res, err
 	}
 	now := time.Now().In(a.location())
+	known := svc.Tags()
 	for _, line := range lines {
 		r := quickadd.Parse(line, now)
+		r.Tags = tasks.CanonicalTags(r.Tags, known)
 		if strings.TrimSpace(r.Title) == "" {
 			res.Warnings = append(res.Warnings, "Línea sin título: "+line)
 			continue

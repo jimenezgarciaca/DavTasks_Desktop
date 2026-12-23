@@ -1,5 +1,15 @@
 # Cambios
 
+## 1.2.0
+
+- Etiquetas existentes (de todas las listas leídas) como sugerencias en el alta rápida y en el editor; una etiqueta que no existe se crea.
+
+- Alta rápida: al escribir `#`, sugerencias por inicio de palabra; Tab acepta y las flechas eligen. Una variación de mayúsculas o tildes (`#pitagoras`) se guarda con la grafía existente (`PITÁGORAS`); una errata (`#ptagoras`) se marca en la vista previa y se corrige con un clic.
+
+- Editor: etiquetas como fichas, con sugerencias e "Crear etiqueta".
+
+- Los desplegables de filtro se abren por encima del panel lateral: sin doble barra de scroll. El de etiquetas tiene buscador cuando hay más de 15.
+
 ## 1.1.1
 
 - Desplegables de filtro: flecha hacia un lado cerrado y hacia abajo abierto; volver a pulsar el botón lo cierra (antes se volvía a abrir).

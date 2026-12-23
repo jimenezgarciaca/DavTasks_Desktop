@@ -10,7 +10,14 @@ const T = {
   loading: false,
   editing: null,
   menu: null, // desplegable abierto
+  menuBoton: null,
+  etiquetas: [], // [{name, count}] de todas las listas leídas
+  sug: null, // sugerencias del alta rápida: { tok, items, sel }
 };
+
+async function cargarEtiquetas() {
+  try { T.etiquetas = (await api.ListTags()) || []; } catch (e) { T.etiquetas = []; }
+}
 
 const prefs = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -112,7 +119,7 @@ function construirVista() {
       el("div", { class: "cabecera-fija" },
         el("form", { id: "t-alta", class: "alta-rapida", onsubmit: altaRapida },
           el("textarea", { id: "t-alta-texto", rows: "1", placeholder: "Nueva tarea  ·  @mañana 17:30  #etiqueta  !!  *semanal  +Lista",
-            oninput: vistaPrevia, onkeydown: teclaAlta, spellcheck: "false" }),
+            oninput: () => { vistaPrevia(); sugerirAlta(); }, onkeydown: teclaAlta, onclick: sugerirAlta, spellcheck: "false" }),
           el("button", { class: "icon-button", type: "button", title: "Ayuda de la sintaxis", onclick: () => { $("t-ayuda").hidden = !$("t-ayuda").hidden; } },
             iconoSVG("M11 18h2v-2h-2v2zm1-16a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm0-14a4 4 0 0 0-4 4h2a2 2 0 1 1 4 0c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5a4 4 0 0 0-4-4z")),
           el("button", { class: "icon-button", type: "button", title: "Nueva tarea con formulario", onclick: () => abrirEditor(null) },
@@ -126,12 +133,16 @@ function construirVista() {
             "*diaria  *semanal  *mensual  *anual  *laborables  *lunes,jueves  *2s",
             "\\#texto deja el símbolo en el título  ·  una tarea por línea para crear varias (Mayús+Intro)"]
             .map((t) => el("div", { text: t }))),
+        el("div", { id: "t-sug", class: "sug-etiquetas", role: "listbox", hidden: true }),
         el("div", { id: "t-previa", class: "previa" }),
         el("div", { id: "t-aviso", class: "warning", hidden: true })),
       el("ul", { id: "t-lista", class: "task-list" })));
   document.addEventListener("mousedown", (e) => {
-    if (T.menu && !T.menu.parentNode.contains(e.target)) cerrarMenu();
+    if (T.menu && !T.menu.contains(e.target) && !(T.menuBoton && T.menuBoton.contains(e.target))) cerrarMenu();
+    if (T.sug && !$("t-sug").contains(e.target) && e.target !== $("t-alta-texto")) cerrarSug();
   });
+  vista.querySelector(".panel-filtros").addEventListener("scroll", cerrarMenu);
+  window.addEventListener("resize", cerrarMenu);
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && T.menu) { e.stopPropagation(); cerrarMenu(); }
   }, true);
@@ -232,19 +243,42 @@ function abrirMenu(tipo, boton) {
     menu.append(el("button", { type: "button", class: "text small menu-limpiar", text: "Quitar este filtro",
       onclick: () => { cambiarFiltro({ [tipo]: [] }); cerrarMenu(); } }));
   }
-  boton.parentNode.append(menu);
+  if (tipo === "etiquetas" && ops.length > 15) {
+    const filtro = el("input", { type: "search", class: "menu-buscar", placeholder: "Buscar etiqueta", spellcheck: "false" });
+    filtro.addEventListener("input", () => {
+      const q = Filtros.sinTildes(filtro.value);
+      menu.querySelectorAll(".menu-opcion").forEach((l) => { l.hidden = q !== "" && !Filtros.sinTildes(l.textContent).includes(q); });
+    });
+    menu.prepend(filtro);
+  }
+  // El menú se dibuja por encima de todo (position: fixed), así no alarga el
+  // panel lateral ni le añade una barra de scroll.
+  document.body.append(menu);
+  const r = boton.getBoundingClientRect();
+  const alto = Math.min(menu.scrollHeight, 280);
+  const abajo = window.innerHeight - r.bottom - 8;
+  menu.style.left = Math.round(r.left) + "px";
+  menu.style.minWidth = Math.round(r.width) + "px";
+  if (abajo >= alto || abajo >= r.top) {
+    menu.style.top = Math.round(r.bottom + 4) + "px";
+    menu.style.maxHeight = Math.max(120, Math.min(280, abajo)) + "px";
+  } else {
+    menu.style.bottom = Math.round(window.innerHeight - r.top + 4) + "px";
+    menu.style.maxHeight = Math.max(120, Math.min(280, r.top - 8)) + "px";
+  }
   boton.setAttribute("aria-expanded", "true");
   T.menu = menu;
+  T.menuBoton = boton;
   const primero = menu.querySelector("input");
   if (primero) primero.focus();
 }
 
 function cerrarMenu() {
   if (!T.menu) return;
-  const boton = T.menu.parentNode && T.menu.parentNode.querySelector(".desplegable-boton");
-  if (boton) boton.setAttribute("aria-expanded", "false");
+  if (T.menuBoton) T.menuBoton.setAttribute("aria-expanded", "false");
   T.menu.remove();
   T.menu = null;
+  T.menuBoton = null;
 }
 
 function textoDesplegable(tipo) {
@@ -311,6 +345,7 @@ async function cargar() {
   $("t-lista").classList.add("cargando");
   try {
     const page = await api.LoadTasks(T.list);
+    await cargarEtiquetas();
     T.tasks = page.tasks || [];
     $("t-aviso").hidden = !page.skipped;
     setText("t-aviso", page.skipped ? page.skipped + " elementos del servidor no se han podido leer y no se muestran." : "");
@@ -418,8 +453,77 @@ async function plegar(t) {
   }
 }
 
+// --- Sugerencias de etiquetas en el alta rápida ---
+
+function sugerirAlta() {
+  const ta = $("t-alta-texto");
+  const tok = Etiquetas.tokenEn(ta.value, ta.selectionStart);
+  if (!tok || !tok.valor) { cerrarSug(); return; }
+  const items = [];
+  const b = Etiquetas.buscar(tok.valor, T.etiquetas);
+  if (b.tipo === "errata") items.push({ nombre: b.nombre, nota: "¿quería decir?" });
+  for (const c of Etiquetas.prefijo(tok.valor, T.etiquetas, 6)) {
+    if (!items.some((i) => i.nombre === c.name)) items.push({ nombre: c.name, nota: c.count + (c.count === 1 ? " tarea" : " tareas") });
+  }
+  if (!items.length) { cerrarSug(); return; }
+  T.sug = { tok, items, sel: 0 };
+  pintarSug();
+}
+
+function pintarSug() {
+  const caja = $("t-sug");
+  caja.replaceChildren();
+  T.sug.items.forEach((it, i) => {
+    caja.append(el("button", { type: "button", role: "option", class: "sug-opcion" + (i === T.sug.sel ? " activa" : ""), "aria-selected": i === T.sug.sel ? "true" : "false",
+      onmousedown: (e) => e.preventDefault(), onclick: () => aceptarSug(i) },
+      el("span", { class: "texto", text: it.nombre }), el("span", { class: "n", text: it.nota }),
+      i === T.sug.sel ? el("kbd", { text: "Tab" }) : null));
+  });
+  caja.hidden = false;
+}
+
+function cerrarSug() {
+  T.sug = null;
+  const caja = $("t-sug");
+  if (caja) { caja.hidden = true; caja.replaceChildren(); }
+}
+
+function aceptarSug(i) {
+  if (!T.sug) return;
+  const ta = $("t-alta-texto");
+  const { tok } = T.sug;
+  const nombre = T.sug.items[i].nombre;
+  const marca = /\s/.test(nombre) ? "#(" + nombre + ")" : "#" + nombre;
+  const resto = ta.value.slice(tok.fin);
+  const sep = resto.startsWith(" ") ? "" : " ";
+  ta.value = ta.value.slice(0, tok.ini) + marca + sep + resto;
+  const pos = tok.ini + marca.length + 1;
+  ta.setSelectionRange(pos, pos);
+  ta.focus();
+  cerrarSug();
+  vistaPrevia();
+}
+
+function corregirEtiqueta(vieja, nueva) {
+  const ta = $("t-alta-texto");
+  ta.value = Etiquetas.reemplazar(ta.value, vieja, nueva);
+  vistaPrevia();
+}
+
 function teclaAlta(e) {
+  if (T.sug) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const n = T.sug.items.length;
+      T.sug.sel = (T.sug.sel + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
+      pintarSug();
+      return;
+    }
+    if (e.key === "Tab") { e.preventDefault(); aceptarSug(T.sug.sel); return; }
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cerrarSug(); return; }
+  }
   if (e.key === "Enter" && !e.shiftKey) {
+    cerrarSug();
     e.preventDefault();
     $("t-alta").requestSubmit();
   }
@@ -442,7 +546,15 @@ function vistaPrevia() {
       if (r.date) partes.push(el("span", { class: "chip fecha", text: textoFecha({ date: r.date, time: r.time }) }));
       if (r.rrule) partes.push(el("span", { class: "chip", text: "↻ " + textoRepeticion(r.rrule) }));
       if (r.priority !== null && r.priority !== undefined && r.priority !== 0) partes.push(el("span", { class: "chip", text: "prioridad " + (PRIORIDADES.find((p) => p.v === r.priority) || {}).t }));
-      for (const tag of r.tags || []) partes.push(el("span", { class: "chip etiqueta", text: tag }));
+      for (const tag of r.tags || []) {
+        const b = Etiquetas.buscar(tag, T.etiquetas);
+        if (b.tipo === "errata") {
+          partes.push(el("button", { type: "button", class: "chip etiqueta sugerida", title: "Pulse para usar la etiqueta existente",
+            onclick: () => corregirEtiqueta(tag, b.nombre) }, el("s", { text: tag }), " ¿" + b.nombre + "?"));
+        } else {
+          partes.push(el("span", { class: "chip etiqueta" + (b.tipo === "nueva" ? " nueva" : ""), title: b.tipo === "nueva" ? "Etiqueta nueva" : "", text: tag }));
+        }
+      }
       if (r.list) partes.push(el("span", { class: "chip", text: "+" + r.list }));
       caja.append(el("div", { class: "previa-linea" }, partes));
     }
@@ -472,6 +584,77 @@ async function altaRapida(e) {
 }
 
 // --- Editor ---
+
+// campoEtiquetas: etiquetas como fichas, con sugerencias de las existentes.
+// Intro o coma añaden la opción marcada; Retroceso con el cuadro vacío quita la última.
+function campoEtiquetas(iniciales) {
+  const lista = [];
+  const caja = el("div", { class: "chips-campo" });
+  const input = el("input", { type: "text", class: "chips-input", spellcheck: "false", "aria-label": "Añadir etiqueta", placeholder: "Añadir etiqueta" });
+  const menu = el("div", { class: "chips-menu", role: "listbox", hidden: true });
+  const nodo = el("div", { class: "chips-envoltura" }, caja, menu);
+  let ops = [], sel = 0;
+
+  const pintar = () => {
+    caja.replaceChildren();
+    for (const g of lista) {
+      caja.append(el("span", { class: "ficha" }, g,
+        el("button", { type: "button", "aria-label": "Quitar " + g, text: "×", onclick: () => { quitar(g); input.focus(); } })));
+    }
+    caja.append(input);
+  };
+  const tiene = (g) => lista.some((x) => Etiquetas.plegar(x) === Etiquetas.plegar(g));
+  const añadir = (g) => {
+    g = g.trim();
+    if (g && !tiene(g)) lista.push(g);
+    input.value = "";
+    cerrar();
+    pintar();
+    input.focus();
+  };
+  const quitar = (g) => { const i = lista.indexOf(g); if (i >= 0) lista.splice(i, 1); pintar(); };
+  const cerrar = () => { menu.hidden = true; menu.replaceChildren(); ops = []; };
+  const abrir = () => {
+    const q = input.value.trim();
+    ops = [];
+    const b = Etiquetas.buscar(q, T.etiquetas);
+    if (q && (b.tipo === "igual" || b.tipo === "errata")) ops.push({ nombre: b.nombre, nota: b.tipo === "errata" ? "¿quería decir?" : "" });
+    const cand = q ? Etiquetas.prefijo(q, T.etiquetas, 6) : T.etiquetas.slice(0, 6);
+    for (const c of cand) if (!tiene(c.name) && !ops.some((o) => o.nombre === c.name)) ops.push({ nombre: c.name, nota: c.count + (c.count === 1 ? " tarea" : " tareas") });
+    if (q && b.tipo !== "igual") ops.push({ nombre: q, nota: "", crear: true });
+    ops = ops.filter((o) => o.crear || !tiene(o.nombre));
+    sel = 0;
+    menu.replaceChildren();
+    ops.forEach((o, i) => menu.append(el("button", { type: "button", role: "option", class: "sug-opcion" + (i === sel ? " activa" : "") + (o.crear ? " crear" : ""),
+      onmousedown: (e) => e.preventDefault(), onclick: () => añadir(o.nombre) },
+      el("span", { class: "texto", text: o.crear ? "Crear etiqueta «" + o.nombre + "»" : o.nombre }), el("span", { class: "n", text: o.nota }))));
+    menu.hidden = !ops.length;
+  };
+  const marcar = () => menu.querySelectorAll(".sug-opcion").forEach((b, i) => b.classList.toggle("activa", i === sel));
+  input.addEventListener("input", abrir);
+  input.addEventListener("focus", abrir);
+  input.addEventListener("blur", () => setTimeout(cerrar, 100));
+  input.addEventListener("keydown", (e) => {
+    if ((e.key === "Enter" || e.key === ",") && (ops.length || input.value.trim())) {
+      e.preventDefault();
+      añadir(ops.length ? ops[sel].nombre : input.value);
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!ops.length) return;
+      e.preventDefault();
+      sel = (sel + (e.key === "ArrowDown" ? 1 : ops.length - 1)) % ops.length;
+      marcar();
+    } else if (e.key === "Escape" && !menu.hidden) {
+      e.preventDefault(); e.stopPropagation(); cerrar();
+    } else if (e.key === "Backspace" && !input.value && lista.length) {
+      quitar(lista[lista.length - 1]);
+    }
+  });
+  caja.addEventListener("click", (e) => { if (e.target === caja) input.focus(); });
+  for (const g of iniciales) if (!tiene(g)) lista.push(g);
+  pintar();
+  // Lo escrito sin confirmar también cuenta al guardar.
+  return { nodo, valor: () => (input.value.trim() && !tiene(input.value) ? lista.concat([input.value.trim()]) : lista.slice()) };
+}
 
 function campo(etiqueta, control) {
   return el("label", { class: "field" }, el("span", { text: etiqueta }), control);
@@ -516,7 +699,7 @@ function abrirEditor(t) {
     repeat: el("select", {}, opciones(REPETICIONES, preset)),
     rrule: el("input", { type: "text", value: t.rrule || "", spellcheck: "false", placeholder: "FREQ=MONTHLY;BYMONTHDAY=1" }),
     repeatFrom: el("select", {}, opciones([{ v: "due", t: "Fecha de vencimiento" }, { v: "completion", t: "Fecha de finalización" }], t.repeatFrom || "due")),
-    tags: el("input", { type: "text", value: (t.tags || []).join(", "), placeholder: "casa, trabajo" }),
+    tags: campoEtiquetas(t.tags || []),
   };
   f.notes.value = t.notes || "";
   const filaRrule = campo("Regla (RRULE)", f.rrule);
@@ -543,7 +726,7 @@ function abrirEditor(t) {
     el("div", { class: "fila2" }, campo("Empieza", f.startDate), campo("Hora", f.startTime)),
     el("div", { class: "fila2" }, campo("Prioridad", f.priority), campo("Repetición", f.repeat)),
     filaRrule, filaDesde,
-    campo("Etiquetas (separadas por comas)", f.tags),
+    el("div", { class: "field" }, el("span", { text: "Etiquetas" }), f.tags.nodo),
     error,
     el("div", { class: "actions" },
       nueva ? null : el("button", { type: "button", class: "text peligro", text: "Borrar", onclick: () => borrar(t) }),
@@ -565,7 +748,7 @@ function abrirEditor(t) {
       start: { date: f.startDate.value, time: f.startDate.value ? f.startTime.value : "" },
       rrule: rrule,
       repeatFrom: rrule ? f.repeatFrom.value : "due",
-      tags: f.tags.value.split(",").map((s) => s.trim()).filter(Boolean),
+      tags: f.tags.valor(),
     });
     error.hidden = true;
     try {
