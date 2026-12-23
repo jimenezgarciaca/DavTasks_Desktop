@@ -452,6 +452,13 @@ button.filled.peligro:disabled { opacity: .38; }
 .limpiar { align-self: flex-start; margin-top: 8px; }
 .limpieza-lista { margin: -8px 0 12px; color: var(--md-on-surface-variant); }
 .limpieza-texto { margin: 12px 0 4px; }
+.limpieza-revisar { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 8px; }
+.revision summary { cursor: pointer; color: var(--md-primary); font-size: 14px; padding: 4px 0; }
+.revision ul { list-style: none; margin: 4px 0 0; padding: 4px 8px; max-height: 200px; overflow-y: auto;
+  border: 1px solid var(--md-outline-variant); border-radius: 12px; }
+.revision li { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; font-size: 13px; }
+.revision-titulo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.revision-fecha { flex: none; color: var(--md-on-surface-variant); }
 .limpieza-nota { margin: 4px 0; font-size: 12px; color: var(--md-on-surface-variant); }
 
 /* Calendario */

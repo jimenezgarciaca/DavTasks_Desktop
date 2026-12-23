@@ -14,10 +14,20 @@ import (
 
 // CleanupPlan son las completadas de una lista que se pueden borrar.
 type CleanupPlan struct {
-	Months int      `json:"months"`
-	Before string   `json:"before"` // AAAA-MM-DD: completadas antes de esta fecha
-	Hrefs  []string `json:"hrefs"`
-	Kept   int      `json:"kept"` // completadas antiguas que no se borran (subtareas o repetición abierta)
+	Months    int           `json:"months"`
+	Before    string        `json:"before"` // AAAA-MM-DD: completadas antes de esta fecha
+	Hrefs     []string      `json:"hrefs"`  // en orden de borrado
+	Kept      int           `json:"kept"`   // completadas antiguas que no se borran
+	Items     []CleanupItem `json:"items"`  // las que se borran, de la más antigua a la más reciente
+	KeptItems []CleanupItem `json:"keptItems"`
+}
+
+// CleanupItem es una tarea del plan tal como se enseña al revisar.
+type CleanupItem struct {
+	Href   string `json:"href"`
+	Title  string `json:"title"`
+	Done   string `json:"done"`   // AAAA-MM-DD, fecha de finalización usada
+	Reason string `json:"reason"` // solo en las conservadas
 }
 
 // CleanupResult resume un borrado de completadas.
@@ -28,6 +38,8 @@ type CleanupResult struct {
 
 type cleanInfo struct {
 	uid, parent string
+	title       string
+	when        time.Time
 	old         bool // completada antes del corte
 	ok          bool // se puede borrar por sí misma
 }
@@ -83,10 +95,11 @@ func (s *Service) planLocked(list string, months int) (CleanupPlan, error) {
 		if err != nil {
 			continue
 		}
-		in := &cleanInfo{uid: t.UID, parent: t.Parent}
+		in := &cleanInfo{uid: t.UID, parent: t.Parent, title: t.Title}
 		if t.Completed {
 			if when, ok := completedAt(comp); ok && when.Before(cut) {
 				in.old = true
+				in.when = when
 				in.ok = finished(comp)
 			}
 		}
@@ -122,14 +135,33 @@ func (s *Service) planLocked(list string, months int) (CleanupPlan, error) {
 		return res
 	}
 
-	plan := CleanupPlan{Months: months, Before: cut.Format("2006-01-02"), Hrefs: []string{}}
+	plan := CleanupPlan{Months: months, Before: cut.Format("2006-01-02"), Hrefs: []string{},
+		Items: []CleanupItem{}, KeptItems: []CleanupItem{}}
+	when := map[string]time.Time{}
 	for h, in := range infos {
+		item := CleanupItem{Href: h, Title: in.title, Done: in.when.In(loc).Format("2006-01-02")}
+		when[h] = in.when
 		switch {
 		case can(h, map[string]bool{}):
 			plan.Hrefs = append(plan.Hrefs, h)
+			plan.Items = append(plan.Items, item)
 		case in.old:
 			plan.Kept++
+			item.Reason = "tiene subtareas que no se borran"
+			if !in.ok {
+				item.Reason = "repetición sin final"
+			}
+			plan.KeptItems = append(plan.KeptItems, item)
 		}
+	}
+	for _, list := range [][]CleanupItem{plan.Items, plan.KeptItems} {
+		sort.Slice(list, func(i, j int) bool {
+			a, b := when[list[i].Href], when[list[j].Href]
+			if !a.Equal(b) {
+				return a.Before(b)
+			}
+			return list[i].Href < list[j].Href
+		})
 	}
 	// Primero las hojas: así nunca queda una subtarea sin su tarea padre.
 	depth := func(h string) int {

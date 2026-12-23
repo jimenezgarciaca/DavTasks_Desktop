@@ -72,6 +72,17 @@ func TestPlanCleanup(t *testing.T) {
 	if p1.Kept != 2 || p1.Before != "2026-11-11" { // abierta y padre (subtarea pendiente)
 		t.Fatalf("1 mes: kept %d, before %s", p1.Kept, p1.Before)
 	}
+	var items []string
+	for _, it := range p1.Items {
+		items = append(items, it.Title+" "+it.Done)
+	}
+	wantItems := []string{"padre2 2026-08-01", "terminada 2026-08-01", "hija2 2026-08-02", "modificada 2026-09-20", "antigua 2026-10-01"}
+	if !reflect.DeepEqual(items, wantItems) {
+		t.Fatalf("revisión: %v", items)
+	}
+	if len(p1.KeptItems) != 2 || p1.KeptItems[0].Reason == "" || p1.KeptItems[0].Reason == p1.KeptItems[1].Reason {
+		t.Fatalf("conservadas: %+v", p1.KeptItems)
+	}
 	p3, _ := s.PlanCleanup(ctx, lista, 3)
 	want3 := []string{"hija2", "padre2", "terminada"}
 	if got := names(p3.Hrefs); !reflect.DeepEqual(got, want3) {

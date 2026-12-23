@@ -790,6 +790,14 @@ function fechaCorta(iso) {
   return d + "/" + m + "/" + a;
 }
 
+function listaRevision(titulo, items, conMotivo) {
+  return el("details", { class: "revision" },
+    el("summary", { text: titulo }),
+    el("ul", {}, items.map((it) => el("li", {},
+      el("span", { class: "revision-titulo", title: it.title, text: it.title || "(sin título)" }),
+      el("span", { class: "revision-fecha", text: conMotivo ? fechaCorta(it.done) + " · " + it.reason : fechaCorta(it.done) })))));
+}
+
 async function abrirLimpieza() {
   if (!T.list) return;
   let dlg = $("limpieza");
@@ -799,7 +807,7 @@ async function abrirLimpieza() {
   }
   const L = { meses: 3, plan: null, ocupado: false };
   const texto = el("p", { class: "limpieza-texto", text: "Calculando…" });
-  const conservadas = el("p", { class: "limpieza-nota", hidden: true });
+  const revisar = el("div", { class: "limpieza-revisar" });
   const borrarBtn = el("button", { type: "button", class: "filled peligro", text: "Borrar", disabled: true });
   const periodo = (meses, etiqueta) => el("label", { class: "check" },
     el("input", { type: "radio", name: "lim-meses", value: String(meses), checked: meses === L.meses,
@@ -811,7 +819,7 @@ async function abrirLimpieza() {
     borrarBtn.disabled = true;
     borrarBtn.textContent = "Borrar";
     texto.textContent = "Calculando…";
-    conservadas.hidden = true;
+    revisar.replaceChildren();
     try {
       const plan = await api.PlanCleanup(T.list, pedido);
       if (pedido !== L.meses) return;
@@ -820,12 +828,9 @@ async function abrirLimpieza() {
       texto.textContent = n
         ? "Se borrarán " + n + (n === 1 ? " tarea completada" : " tareas completadas") + " antes del " + fechaCorta(plan.before) + "."
         : "No hay tareas completadas antes del " + fechaCorta(plan.before) + ".";
-      if (plan.kept) {
-        conservadas.textContent = plan.kept === 1
-          ? "1 completada antigua se conserva: tiene subtareas que no se borran o una repetición sin final."
-          : plan.kept + " completadas antiguas se conservan: tienen subtareas que no se borran o una repetición sin final.";
-        conservadas.hidden = false;
-      }
+      revisar.replaceChildren(
+        n ? listaRevision("Revisar (" + n + ")", plan.items, false) : "",
+        plan.keptItems.length ? listaRevision("Se conservan (" + plan.keptItems.length + ")", plan.keptItems, true) : "");
       borrarBtn.disabled = n === 0;
       if (n) borrarBtn.textContent = "Borrar " + n;
     } catch (e) {
@@ -855,7 +860,7 @@ async function abrirLimpieza() {
     periodo(1, "Completadas hace más de 1 mes"),
     periodo(3, "Completadas hace más de 3 meses"),
     texto,
-    conservadas,
+    revisar,
     el("p", { class: "limpieza-nota", text: "No se puede deshacer: el servidor no tiene papelera y el móvil también las borrará al sincronizar." }),
     el("div", { class: "actions" },
       el("button", { type: "button", class: "text", text: "Cancelar", onclick: () => dlg.close() }),
