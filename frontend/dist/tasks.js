@@ -114,7 +114,9 @@ function construirVista() {
         el("input", { type: "checkbox", id: "t-completadas", onchange: (e) => cambiarFiltro({ completadas: e.target.checked }) }),
         "Mostrar completadas"),
       el("div", { class: "separador" }),
-      desplegable("orden", "Orden")),
+      desplegable("orden", "Orden"),
+      el("div", { class: "separador" }),
+      el("button", { type: "button", class: "text small peligro limpiar", id: "t-limpiar", text: "Borrar completadas…", onclick: abrirLimpieza })),
     el("div", { class: "tareas-main" },
       el("div", { class: "cabecera-fija" },
         el("form", { id: "t-alta", class: "alta-rapida", onsubmit: altaRapida },
@@ -779,6 +781,93 @@ async function borrar(t) {
     avisar(mensajeError(e));
     await cargar();
   }
+}
+
+// --- Borrado de completadas antiguas ---
+
+function fechaCorta(iso) {
+  const [a, m, d] = iso.split("-");
+  return d + "/" + m + "/" + a;
+}
+
+function listaRevision(titulo, items, conMotivo) {
+  return el("details", { class: "revision" },
+    el("summary", { text: titulo }),
+    el("ul", {}, items.map((it) => el("li", {},
+      el("span", { class: "revision-titulo", title: it.title, text: it.title || "(sin título)" }),
+      el("span", { class: "revision-fecha", text: conMotivo ? fechaCorta(it.done) + " · " + it.reason : fechaCorta(it.done) })))));
+}
+
+async function abrirLimpieza() {
+  if (!T.list) return;
+  let dlg = $("limpieza");
+  if (!dlg) {
+    dlg = el("dialog", { id: "limpieza", class: "dialog" });
+    document.body.append(dlg);
+  }
+  const L = { meses: 3, plan: null, ocupado: false };
+  const texto = el("p", { class: "limpieza-texto", text: "Calculando…" });
+  const revisar = el("div", { class: "limpieza-revisar" });
+  const borrarBtn = el("button", { type: "button", class: "filled peligro", text: "Borrar", disabled: true });
+  const periodo = (meses, etiqueta) => el("label", { class: "check" },
+    el("input", { type: "radio", name: "lim-meses", value: String(meses), checked: meses === L.meses,
+      onchange: () => { L.meses = meses; calcular(); } }),
+    etiqueta);
+  async function calcular() {
+    const pedido = L.meses;
+    L.plan = null;
+    borrarBtn.disabled = true;
+    borrarBtn.textContent = "Borrar";
+    texto.textContent = "Calculando…";
+    revisar.replaceChildren();
+    try {
+      const plan = await api.PlanCleanup(T.list, pedido);
+      if (pedido !== L.meses) return;
+      L.plan = plan;
+      const n = plan.hrefs.length;
+      texto.textContent = n
+        ? "Se borrarán " + n + (n === 1 ? " tarea completada" : " tareas completadas") + " antes del " + fechaCorta(plan.before) + "."
+        : "No hay tareas completadas antes del " + fechaCorta(plan.before) + ".";
+      revisar.replaceChildren(
+        n ? listaRevision("Revisar (" + n + ")", plan.items, false) : "",
+        plan.keptItems.length ? listaRevision("Se conservan (" + plan.keptItems.length + ")", plan.keptItems, true) : "");
+      borrarBtn.disabled = n === 0;
+      if (n) borrarBtn.textContent = "Borrar " + n;
+    } catch (e) {
+      texto.textContent = mensajeError(e);
+    }
+  }
+  borrarBtn.onclick = async () => {
+    if (!L.plan || L.ocupado) return;
+    L.ocupado = true;
+    borrarBtn.disabled = true;
+    texto.textContent = "Borrando…";
+    try {
+      const r = await api.CleanupTasks(T.list, L.plan.months, L.plan.hrefs);
+      dlg.close();
+      avisar("Borradas " + r.deleted + (r.deleted === 1 ? " tarea" : " tareas") +
+        (r.failed ? "; " + r.failed + " no se han borrado porque cambiaron en el servidor o hubo un error" : "") + ".");
+    } catch (e) {
+      dlg.close();
+      avisar(mensajeError(e));
+    }
+    L.ocupado = false;
+    await cargar();
+  };
+  dlg.replaceChildren(
+    el("h2", { text: "Borrar completadas" }),
+    el("p", { class: "limpieza-lista", text: "Lista «" + nombreLista(T.list) + "»" }),
+    periodo(1, "Completadas hace más de 1 mes"),
+    periodo(3, "Completadas hace más de 3 meses"),
+    texto,
+    revisar,
+    el("p", { class: "limpieza-nota", text: "No se puede deshacer: el servidor no tiene papelera y el móvil también las borrará al sincronizar." }),
+    el("div", { class: "actions" },
+      el("button", { type: "button", class: "text", text: "Cancelar", onclick: () => dlg.close() }),
+      borrarBtn));
+  dlg.oncancel = (e) => { if (L.ocupado) e.preventDefault(); };
+  dlg.showModal();
+  calcular();
 }
 
 // --- Registro en la estructura común ---

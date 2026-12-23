@@ -1,5 +1,15 @@
 # Cambios
 
+## 1.3.0
+
+- "Borrar completadas…" en el panel lateral: borra de la lista abierta las completadas hace más de 1 o de 3 meses, tras confirmar cuántas son.
+
+- "Revisar" en el diálogo: lista de las que se borran, con su fecha de finalización, y de las que se conservan con el motivo.
+
+- La antigüedad se mide por `COMPLETED` o, si falta, por `LAST-MODIFIED`; sin ninguna de las dos, no se borra. No se borran repetitivas sin final (`COUNT` o `UNTIL`), ocurrencias sueltas (`RECURRENCE-ID`) ni tareas con subtareas que no se borran.
+
+- Borrado una a una con `If-Match`: lo que cambió en el servidor desde la confirmación no se borra y se cuenta como fallido.
+
 ## 1.2.0
 
 - Etiquetas existentes (de todas las listas leídas) como sugerencias en el alta rápida y en el editor; una etiqueta que no existe se crea.
