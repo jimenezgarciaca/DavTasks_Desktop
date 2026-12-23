@@ -441,6 +441,46 @@ func (a *App) DeleteTask(href string) (int, error) {
 	return n, nil
 }
 
+// PlanCleanup relee la lista y dice qué completadas se borrarían (1 o 3 meses).
+func (a *App) PlanCleanup(list string, months int) (tasks.CleanupPlan, error) {
+	a.mu.Lock()
+	_, err := a.collection(list, true)
+	a.mu.Unlock()
+	if err != nil {
+		return tasks.CleanupPlan{}, err
+	}
+	svc, err := a.taskService()
+	if err != nil {
+		return tasks.CleanupPlan{}, err
+	}
+	p, err := svc.PlanCleanup(a.ctxOrBackground(), list, months)
+	if err != nil {
+		a.log.Add("cálculo de limpieza fallido: %s", errKind(err))
+		return tasks.CleanupPlan{}, userError(err)
+	}
+	return p, nil
+}
+
+// CleanupTasks borra las completadas confirmadas que siguen en el plan.
+func (a *App) CleanupTasks(list string, months int, hrefs []string) (tasks.CleanupResult, error) {
+	a.mu.Lock()
+	_, err := a.collection(list, true)
+	a.mu.Unlock()
+	if err != nil {
+		return tasks.CleanupResult{}, err
+	}
+	svc, err := a.taskService()
+	if err != nil {
+		return tasks.CleanupResult{}, err
+	}
+	res, err := svc.Cleanup(a.ctxOrBackground(), list, months, hrefs)
+	a.log.Add("limpieza de completadas: %d borradas, %d fallidas", res.Deleted, res.Failed)
+	if err != nil {
+		return res, userError(err)
+	}
+	return res, nil
+}
+
 // PreviewQuickAdd interpreta el texto de alta rápida sin crear nada.
 func (a *App) PreviewQuickAdd(text string) []quickadd.Result {
 	now := time.Now().In(a.location())

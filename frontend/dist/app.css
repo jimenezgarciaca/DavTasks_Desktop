@@ -447,6 +447,12 @@ button.chip.sugerida { cursor: pointer; border: 1px dashed var(--md-primary); }
 .editor { display: flex; flex-direction: column; }
 .fila2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 button.text.peligro { color: var(--md-error); }
+button.filled.peligro { background: var(--md-error); color: var(--md-surface); }
+button.filled.peligro:disabled { opacity: .38; }
+.limpiar { align-self: flex-start; margin-top: 8px; }
+.limpieza-lista { margin: -8px 0 12px; color: var(--md-on-surface-variant); }
+.limpieza-texto { margin: 12px 0 4px; }
+.limpieza-nota { margin: 4px 0; font-size: 12px; color: var(--md-on-surface-variant); }
 
 /* Calendario */
 .content.calendario { display: flex; gap: 16px; padding-right: 16px; }
