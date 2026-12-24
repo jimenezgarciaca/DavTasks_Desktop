@@ -19,6 +19,7 @@ import (
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/alarms"
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/appinfo"
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/config"
+	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/contacts"
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/dav"
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/diag"
 	"github.com/jimenezgarciaca/DavTasks_Desktop/internal/events"
@@ -44,6 +45,8 @@ type App struct {
 	log         diag.Log
 	tasks       *tasks.Service
 	events      *events.Service
+	contacts    *contacts.Service
+	books       []dav.AddressBook
 	subs        *subs.Manager
 	sched       *notify.Scheduler
 	notifyOK    bool
@@ -212,6 +215,7 @@ func (a *App) connectLocked(cfg config.Config, password string) error {
 	a.client, a.collections = c, cols
 	a.tasks = tasks.NewService(c, a.location)
 	a.events = events.NewService(c, a.location)
+	a.contacts, a.books = contacts.NewService(c), nil
 	a.log.Add("conectado: %d listas de tareas, %d calendarios", count(cols, true), count(cols, false))
 	return nil
 }
@@ -249,6 +253,7 @@ func (a *App) Forget() (Status, error) {
 		}
 	}
 	a.cfg, a.client, a.collections, a.remembered, a.tasks, a.events = config.Config{}, nil, nil, false, nil, nil
+	a.contacts, a.books = nil, nil
 	a.log.Add("conexión olvidada")
 	return a.status(), errors.Join(errs...)
 }
@@ -871,6 +876,106 @@ func (a *App) SetNotifications(on bool) NotifyStatus {
 func (a *App) TestNotification() error {
 	if err := a.sendNotice(notify.Notice{ID: "prueba", Title: "DavTasks Desktop", Body: "Los avisos funcionan."}); err != nil {
 		return errors.New("el sistema no ha mostrado el aviso")
+	}
+	return nil
+}
+
+// --- Contactos (CardDAV) ---
+// Los contactos son datos de terceros: ni nombres ni direcciones van al
+// registro de diagnóstico, solo recuentos y tipos de error.
+
+// ListAddressBooks localiza las libretas de contactos del usuario.
+func (a *App) ListAddressBooks() ([]dav.AddressBook, error) {
+	a.mu.Lock()
+	c := a.client
+	a.mu.Unlock()
+	if c == nil {
+		return nil, errors.New("sin conexión con el servidor")
+	}
+	books, err := c.AddressBooks(a.ctxOrBackground())
+	if err != nil {
+		a.log.Add("libretas no disponibles: %s", errKind(err))
+		return nil, userError(err)
+	}
+	a.mu.Lock()
+	a.books = books
+	a.mu.Unlock()
+	return books, nil
+}
+
+func (a *App) book(path string) (dav.AddressBook, *contacts.Service, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.contacts == nil {
+		return dav.AddressBook{}, nil, errors.New("sin conexión con el servidor")
+	}
+	for _, b := range a.books {
+		if b.Path == path {
+			return b, a.contacts, nil
+		}
+	}
+	return dav.AddressBook{}, nil, errors.New("libreta desconocida; sincronice")
+}
+
+// ContactPage es el resultado de leer una libreta.
+type ContactPage struct {
+	Contacts []contacts.Contact `json:"contacts"`
+	Skipped  int                `json:"skipped"`
+}
+
+// LoadContacts lee una libreta entera.
+func (a *App) LoadContacts(book string) (ContactPage, error) {
+	b, svc, err := a.book(book)
+	if err != nil {
+		return ContactPage{}, err
+	}
+	cs, skipped, err := svc.Load(a.ctxOrBackground(), b.Path, b.ReadOnly)
+	if err != nil {
+		a.log.Add("lectura de contactos fallida: %s", errKind(err))
+		return ContactPage{}, userError(err)
+	}
+	if skipped > 0 {
+		a.log.Add("contactos ilegibles: %d", skipped)
+	}
+	return ContactPage{Contacts: cs, Skipped: skipped}, nil
+}
+
+// SaveContact crea (Href vacío) o guarda un contacto.
+func (a *App) SaveContact(c contacts.Contact) (contacts.Contact, error) {
+	a.mu.Lock()
+	svc := a.contacts
+	a.mu.Unlock()
+	if svc == nil {
+		return contacts.Contact{}, errors.New("sin conexión con el servidor")
+	}
+	if c.Href == "" {
+		b, _, err := a.book(c.Book)
+		if err != nil {
+			return contacts.Contact{}, err
+		}
+		if b.ReadOnly {
+			return contacts.Contact{}, errors.New("la libreta es de solo lectura")
+		}
+	}
+	out, err := svc.Save(a.ctxOrBackground(), c)
+	if err != nil {
+		a.log.Add("guardado de contacto fallido: %s", errKind(err))
+		return contacts.Contact{}, userError(err)
+	}
+	return out, nil
+}
+
+// DeleteContact borra un contacto si no ha cambiado en el servidor.
+func (a *App) DeleteContact(href string) error {
+	a.mu.Lock()
+	svc := a.contacts
+	a.mu.Unlock()
+	if svc == nil {
+		return errors.New("sin conexión con el servidor")
+	}
+	if err := svc.Delete(a.ctxOrBackground(), href); err != nil {
+		a.log.Add("borrado de contacto fallido: %s", errKind(err))
+		return userError(err)
 	}
 	return nil
 }

@@ -55,6 +55,8 @@ type Client struct {
 	http     *http.Client
 	dav      *caldav.Client
 	cache    queryCache
+	endpoint  string // dirección en la que funcionó el descubrimiento
+	principal string
 }
 
 // basicAuth añade la cabecera de autenticación a cada petición.
@@ -182,6 +184,7 @@ func (c *Client) discoverAt(ctx context.Context, endpoint string) ([]Collection,
 		return nil, classify(err)
 	}
 	c.dav = dc
+	c.endpoint, c.principal = endpoint, principal
 	c.cache.Reset()
 	return Classify(cals), nil
 }

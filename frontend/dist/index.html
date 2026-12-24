@@ -17,6 +17,10 @@
       <span class="rail-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V10h14zm0-12H5V6h14z"/></svg></span>
       <span class="rail-label">Calendario</span>
     </button>
+    <button class="rail-item" data-view="contactos">
+      <span class="rail-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-3.3 0-8 1.7-8 5v1h16v-1c0-3.3-4.7-5-8-5z"/></svg></span>
+      <span class="rail-label">Contactos</span>
+    </button>
     <button class="rail-item" data-view="ajustes">
       <span class="rail-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1L11 21h4l.4-2.9a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></span>
       <span class="rail-label">Ajustes</span>
@@ -49,6 +53,7 @@
 
     <section id="view-tareas" class="content view"></section>
     <section id="view-calendario" class="content view" hidden></section>
+    <section id="view-contactos" class="content view" hidden></section>
 
     <section id="view-ajustes" class="content view" hidden>
       <div class="card">
@@ -109,5 +114,7 @@
   <script src="vendor/fullcalendar.min.js"></script>
   <script src="vendor/fullcalendar-es.min.js"></script>
   <script src="calendar.js"></script>
+  <script src="contacts-util.js"></script>
+  <script src="contacts.js"></script>
 </body>
 </html>
