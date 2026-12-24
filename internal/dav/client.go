@@ -54,6 +54,7 @@ type Client struct {
 	password string
 	http     *http.Client
 	dav      *caldav.Client
+	cache    queryCache
 }
 
 // basicAuth añade la cabecera de autenticación a cada petición.
@@ -181,6 +182,7 @@ func (c *Client) discoverAt(ctx context.Context, endpoint string) ([]Collection,
 		return nil, classify(err)
 	}
 	c.dav = dc
+	c.cache.Reset()
 	return Classify(cals), nil
 }
 
@@ -232,6 +234,15 @@ func (c *Client) QueryRange(ctx context.Context, collection, component string, s
 	if c.dav == nil {
 		return nil, 0, errors.New("sin conexión con el servidor")
 	}
+	ctag, cerr := c.CTag(ctx, collection)
+	if cerr != nil {
+		ctag = ""
+	}
+	if ctag != "" {
+		if cached, sk, ok := c.cache.lookup(collection, component, start, end, ctag); ok {
+			return append([]Object(nil), cached...), sk, nil
+		}
+	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	q := &caldav.CalendarQuery{
@@ -252,11 +263,16 @@ func (c *Client) QueryRange(ctx context.Context, collection, component string, s
 		}
 		objs = append(objs, Object{Path: r.Path, ETag: NormalizeETag(r.ETag), Cal: r.Data})
 	}
+	if ctag != "" {
+		c.cache.store(collection, cacheEntry{component: component, start: start, end: end, ctag: ctag,
+			objs: append([]Object(nil), objs...), skipped: skipped})
+	}
 	return objs, skipped, nil
 }
 
 // Get descarga un objeto.
 func (c *Client) Get(ctx context.Context, p string) (*Object, error) {
+	c.cache.forget(p)
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.abs(p), nil)
@@ -283,6 +299,7 @@ func (c *Client) Get(ctx context.Context, p string) (*Object, error) {
 // Si el servidor no devuelve ETag (sabre/dav no lo hace cuando modifica el
 // objeto al guardarlo), vuelve a leerlo y devuelve la versión del servidor.
 func (c *Client) Put(ctx context.Context, p string, cal *ical.Calendar, etag string) (*Object, error) {
+	c.cache.forget(p)
 	var buf bytes.Buffer
 	if err := ical.NewEncoder(&buf).Encode(cal); err != nil {
 		return nil, fmt.Errorf("no se pudo preparar el elemento: %w", err)
@@ -315,6 +332,7 @@ func (c *Client) Put(ctx context.Context, p string, cal *ical.Calendar, etag str
 
 // Delete borra un objeto si no ha cambiado (If-Match).
 func (c *Client) Delete(ctx context.Context, p, etag string) error {
+	c.cache.forget(p)
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.abs(p), nil)

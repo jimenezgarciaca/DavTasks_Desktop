@@ -1,5 +1,13 @@
 # Cambios
 
+## 1.4.0
+
+- Lectura periódica más ligera: antes de descargar una lista o un calendario se pide su `getctag` (o su `sync-token`); si no ha cambiado, se usa lo ya leído. Sincronizar a mano vuelve a descargarlo todo.
+
+- Los avisos de eventos consultan un intervalo por días enteros, para que no cambie en cada lectura.
+
+- Los eventos que se guardan llevan un `VTIMEZONE` por cada zona que usan, generado con las reglas vigentes de la zona. Si una zona no sigue una regla anual estable, se escribe como antes, solo con el nombre.
+
 ## 1.3.1
 
 - Papelera en las tareas completadas (al pasar el ratón) para borrarlas sin abrir el editor, con la misma confirmación.
