@@ -1,8 +1,8 @@
 # DavTasks Desktop
 
-Aplicación de escritorio para gestionar tareas (VTODO) y calendario (VEVENT) de un servidor CalDAV como [Davis](https://github.com/tchapi/davis). Compatible con la forma en que DavTasks guarda las tareas en Android.
+Aplicación de escritorio para gestionar tareas (VTODO), calendario (VEVENT) y contactos (vCard) de un servidor CalDAV y CardDAV como [Davis](https://github.com/tchapi/davis). Compatible con la forma en que DavTasks guarda las tareas en Android.
 
-Estado: versión 1.1. Tareas (listas, subtareas, repeticiones, alta rápida, filtros y orden), calendario (mes, semana, día, agenda; eventos con repetición), suscripciones iCal de solo lectura y avisos del sistema con la app abierta.
+Estado: versión 1.5. Tareas (listas, subtareas, repeticiones, alta rápida, filtros, orden y etiquetas), calendario (mes, semana, día, agenda; eventos con repetición), contactos (libretas CardDAV, vCard 3.0 y 4.0), suscripciones iCal de solo lectura y avisos del sistema con la app abierta.
 
 ## Descarga
 

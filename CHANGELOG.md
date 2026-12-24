@@ -1,5 +1,11 @@
 # Cambios
 
+## 1.5.0
+
+- Contactos: libretas CardDAV del mismo servidor, lista con búsqueda por nombre, empresa, correo o teléfono, y ficha con correos, teléfonos, direcciones, cumpleaños y notas. Alta, edición y borrado con `If-Match`.
+
+- Al guardar solo se reescriben las líneas del vCard que cambian; foto, grupos, categorías, etiquetas propias y campos de otras apps se conservan tal cual. Los contactos nuevos se crean en vCard 3.0. Los vCard 2.1 se muestran en solo lectura.
+
 ## 1.4.0
 
 - Lectura periódica más ligera: antes de descargar una lista o un calendario se pide su `getctag` (o su `sync-token`); si no ha cambiado, se usa lo ya leído. Sincronizar a mano vuelve a descargarlo todo.
