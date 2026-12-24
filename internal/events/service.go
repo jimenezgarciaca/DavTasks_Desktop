@@ -94,6 +94,7 @@ func (s *Service) refresh(ctx context.Context, href string, it *item) error {
 }
 
 func (s *Service) put(ctx context.Context, href string, it *item, cal *ical.Calendar) error {
+	ensureTimezones(cal, s.now().Year())
 	o, err := s.store.Put(ctx, href, cal, it.obj.ETag)
 	switch {
 	case errors.Is(err, dav.ErrConflict):
@@ -221,8 +222,15 @@ func (s *Service) Alarms(ctx context.Context, calendars []string, from, to time.
 	defer s.mu.Unlock()
 	loc := s.loc()
 	var out []alarms.Alarm
+	// Intervalo por días enteros: no cambia en cada lectura periódica, así que
+	// mientras el calendario no cambie el servidor no vuelve a enviarlo.
+	day := func(t time.Time) time.Time {
+		t = t.In(loc)
+		return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, loc)
+	}
+	qFrom, qTo := day(from).AddDate(0, 0, -1), day(to).AddDate(0, 0, 9)
 	for _, c := range calendars {
-		objs, _, err := s.store.QueryRange(ctx, c, ical.CompEvent, from.AddDate(0, 0, -1), to.AddDate(0, 0, 8))
+		objs, _, err := s.store.QueryRange(ctx, c, ical.CompEvent, qFrom, qTo)
 		if err != nil {
 			return nil, err
 		}
