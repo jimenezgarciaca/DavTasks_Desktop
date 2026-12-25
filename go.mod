@@ -8,7 +8,7 @@ require (
 	github.com/emersion/go-ical v0.0.0-20261112170022-46c5b53a1723
 	github.com/emersion/go-webdav v0.8.1
 	github.com/teambition/rrule-go v1.8.2
-	github.com/wailsapp/wails/v2 v2.17.2
+	github.com/wailsapp/wails/v2 v2.17.4
 	github.com/zalando/go-keyring v0.2.8
 )
 
