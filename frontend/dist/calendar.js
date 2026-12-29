@@ -8,6 +8,7 @@ const C = {
   ocultos: new Set(),
   editando: null,
   suscripciones: [],
+  contactos: null,
 };
 
 const PALETA = ["#6750a4", "#0b57d0", "#146c2e", "#b3261e", "#7d5260", "#8e4e00", "#006a6a", "#5d5f5f"];
@@ -127,7 +128,7 @@ function construirCalendario() {
     },
     eventClick: (info) => {
       const ev = info.event.extendedProps.ev;
-      if (ev.readOnly) verEvento(ev); else abrirEvento(ev);
+      if (ev.readOnly || ev.invited) verEvento(ev); else abrirEvento(ev);
     },
     eventDrop: moverEvento,
     eventResize: moverEvento,
@@ -242,16 +243,19 @@ function verEvento(ev) {
   if (ev.allDay) cuando = fechaISO(inicio) === fechaISO(fin) ? fecha(inicio) : fecha(inicio) + " – " + fecha(fin);
   else if (fechaISO(inicio) === fechaISO(fin)) cuando = fecha(inicio) + ", " + horaISO(inicio) + " – " + horaISO(fin);
   else cuando = fecha(inicio) + " " + horaISO(inicio) + " – " + fecha(fin) + " " + horaISO(fin);
-  const filas = [["Cuándo", cuando], ["Calendario", nombreFuente(ev.calendar) + " (solo lectura)"]];
+  const filas = [["Cuándo", cuando], ["Calendario", nombreFuente(ev.calendar) + (ev.readOnly ? " (solo lectura)" : "")]];
   if (ev.recurring) filas.push(["Repetición", "Se repite"]);
   if (ev.location) filas.push(["Lugar", ev.location]);
+  if (ev.invited) filas.push(["Organiza", ev.organizer], ["Asistentes", (ev.guests || []).map(textoInvitado).join("\n")]);
   if (ev.notes) filas.push(["Notas", ev.notes]);
   const dl = el("dl", { class: "datos" });
   for (const [k, v] of filas) dl.append(el("dt", { text: k }), el("dd", { class: "multilinea", text: v }));
   dlg.replaceChildren(el("form", { method: "dialog", class: "editor" },
     el("h2", { text: ev.title || "(sin título)" }),
     dl,
+    ev.invited ? el("p", { class: "hint", text: "Lo organiza otra persona: aquí no se puede cambiar. Responde a la invitación desde el correo." }) : null,
     el("div", { class: "actions" },
+      ev.invited ? el("button", { type: "button", class: "text peligro", text: "Borrar", onclick: () => borrarEvento(ev, "series") }) : null,
       el("span", { class: "spacer" }),
       el("button", { type: "submit", class: "filled", text: "Cerrar" }))));
   dlg.showModal();
@@ -274,7 +278,7 @@ async function cargarEventos(info, ok, fallo) {
       end: ev.end,
       allDay: ev.allDay,
       color: col.get(ev.calendar),
-      editable: !ev.recurring && !ev.readOnly,
+      editable: !ev.recurring && !ev.readOnly && !ev.invited,
       extendedProps: { ev },
     })));
   } catch (e) {
@@ -295,6 +299,11 @@ async function moverEvento(info) {
     start: e.allDay ? fechaISO(e.start) : fechaISO(e.start) + "T" + horaISO(e.start),
     end: e.allDay ? fechaISO(fin) : fechaISO(fin) + "T" + horaISO(fin),
   };
+  const n = (ev.guests || []).length;
+  if (n && !(await confirmar("Se enviará el cambio por correo a " + cuantos(n) + ".", "Mover y enviar"))) {
+    info.revert();
+    return;
+  }
   try {
     await api.SaveEvent(edit);
     C.cal.refetchEvents();
@@ -303,6 +312,88 @@ async function moverEvento(info) {
     avisar(mensajeError(err));
     C.cal.refetchEvents();
   }
+}
+
+// --- Invitados ---
+
+const RESPUESTAS = { accepted: "acepta", declined: "no asiste", tentative: "quizá" };
+
+function cuantos(n) { return n === 1 ? "1 invitado" : n + " invitados"; }
+
+function textoInvitado(g) {
+  const quien = g.name && g.name !== g.email ? g.name + " (" + g.email + ")" : g.email;
+  return quien + (g.failed ? " · correo no enviado" : RESPUESTAS[g.status] ? " · " + RESPUESTAS[g.status] : "");
+}
+
+// Correos de los contactos, para sugerirlos. Se leen la primera vez que hacen falta.
+function correosContactos() {
+  if (!C.contactos) {
+    C.contactos = (async () => {
+      const out = [];
+      for (const libro of (await api.ListAddressBooks()) || []) {
+        const page = await api.LoadContacts(libro.path);
+        for (const c of page.contacts || []) for (const m of c.emails || []) out.push({ name: c.name, email: m.value });
+      }
+      return out;
+    })().catch(() => { C.contactos = null; return []; });
+  }
+  return C.contactos;
+}
+
+// campoInvitados devuelve la fila y una función que da la lista, o null si no se puede editar.
+function campoInvitados(ev, alCambiar) {
+  const lista = (ev.guests || []).slice();
+  const caja = el("div", { class: "invitados" });
+  const sugerencias = el("datalist", { id: "correos-contactos" });
+  const entrada = el("input", { type: "text", list: "correos-contactos", spellcheck: "false", autocomplete: "off", placeholder: "correo@example.com" });
+  const anadir = el("button", { type: "button", class: "tonal", text: "Añadir" });
+  const fila = el("div", { class: "fila-invitado" }, entrada, anadir, sugerencias);
+  const nota = el("p", { class: "hint" });
+  let conocidos = [];
+
+  const pintar = () => {
+    caja.replaceChildren(...lista.map((g, i) => el("div", { class: "invitado" + (g.failed ? " fallo" : "") },
+      el("span", { text: textoInvitado(g) }),
+      el("button", { type: "button", class: "icon-button small", title: "Quitar a " + g.email, text: "×", onclick: () => { lista.splice(i, 1); pintar(); } }))));
+    alCambiar(lista.length);
+  };
+  // Devuelve si lo escrito era válido (o no había nada).
+  const incluir = () => {
+    const email = entrada.value.trim();
+    if (!email) return true;
+    if (!/^[^\s@<>"(),;:]+@[^\s@<>"(),;:]+$/.test(email)) {
+      nota.textContent = "«" + email + "» no es un correo válido.";
+      return false;
+    }
+    if (!lista.some((g) => g.email.toLowerCase() === email.toLowerCase())) {
+      const c = conocidos.find((x) => x.email.toLowerCase() === email.toLowerCase());
+      lista.push({ email, name: c ? c.name : "" });
+    }
+    entrada.value = "";
+    explicar();
+    pintar();
+    return true;
+  };
+  const explicar = () => {
+    nota.textContent = "El servidor envía la invitación al guardar, y un aviso si cambian la fecha o la repetición. Las respuestas llegan a tu correo.";
+  };
+  anadir.addEventListener("click", incluir);
+  entrada.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); incluir(); }
+  });
+  explicar();
+  pintar();
+  api.OwnAddress().then((yo) => {
+    if (yo) return;
+    fila.hidden = true;
+    nota.textContent = "Para invitar, tu usuario necesita un correo en el panel de Davis.";
+  });
+  correosContactos().then((cs) => {
+    conocidos = cs;
+    sugerencias.replaceChildren(...cs.map((c) => el("option", { value: c.email }, c.name)));
+  });
+  // Sin <label>: al pulsar el título se activaría el primer botón de quitar.
+  return { nodo: el("div", { class: "field" }, el("span", { text: "Invitados" }), caja, fila, nota), incluir, lista: () => lista.map((g) => ({ email: g.email, name: g.name || "" })) };
 }
 
 // --- Editor ---
@@ -351,13 +442,19 @@ function abrirEvento(ev, seleccion) {
   filaScope.hidden = !ev.recurring;
   const filaRepeticion = campo("Repetición", f.repeat);
   const filaCalendario = campo("Calendario", f.calendar);
+  const guardar = el("button", { type: "submit", class: "filled", text: "Guardar" });
+  const teniaInvitados = (ev.guests || []).length > 0;
+  const inv = campoInvitados(ev, (n) => { guardar.textContent = n || teniaInvitados ? "Guardar y enviar" : "Guardar"; });
 
   const actualizar = () => {
     const ocurrencia = ev.recurring && f.scope.value === "occurrence";
     f.startTime.hidden = f.endTime.hidden = f.allDay.checked;
     filaRrule.hidden = f.repeat.value !== "custom" || ocurrencia;
     filaRepeticion.hidden = ocurrencia;
-    f.calendar.disabled = ocurrencia;
+    // Con invitados no se cambia de calendario: recibirían una cancelación.
+    f.calendar.disabled = ocurrencia || teniaInvitados;
+    // Los invitados son de toda la serie.
+    inv.nodo.hidden = ocurrencia;
     // Cambiar entre día completo y con hora solo en eventos sin repetición.
     f.allDay.disabled = ev.recurring;
   };
@@ -383,16 +480,18 @@ function abrirEvento(ev, seleccion) {
       campo("Termina", el("div", { class: "fecha-hora" }, f.endDate, f.endTime))),
     filaRepeticion, filaRrule,
     campo("Lugar", f.location),
+    inv.nodo,
     campo("Notas", f.notes),
     error,
     el("div", { class: "actions" },
       nuevo ? null : el("button", { type: "button", class: "text peligro", text: "Borrar", onclick: () => borrarEvento(ev, f.scope.value) }),
       el("span", { class: "spacer" }),
       el("button", { type: "button", class: "text", text: "Cancelar", onclick: () => dlg.close() }),
-      el("button", { type: "submit", class: "filled", text: "Guardar" })));
+      guardar));
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (!inv.nodo.hidden && !inv.incluir()) return;
     const allDay = f.allDay.checked;
     let start, end;
     if (allDay) {
@@ -420,6 +519,7 @@ function abrirEvento(ev, seleccion) {
       allDay,
       start,
       end,
+      guests: ocurrencia ? null : inv.lista(),
       rrule: ocurrencia ? ev.rrule : (f.repeat.value === "custom" ? f.rrule.value.trim() : f.repeat.value),
     };
     if (!edit.calendar) {
@@ -428,6 +528,7 @@ function abrirEvento(ev, seleccion) {
       return;
     }
     error.hidden = true;
+    guardar.disabled = true;
     try {
       await api.SaveEvent(edit);
       dlg.close();
@@ -436,6 +537,8 @@ function abrirEvento(ev, seleccion) {
       error.hidden = false;
       error.textContent = mensajeError(err);
       if (/recargado/.test(error.textContent)) C.cal.refetchEvents();
+    } finally {
+      guardar.disabled = false;
     }
   });
 
@@ -448,7 +551,10 @@ async function borrarEvento(ev, scope) {
   const ocurrencia = ev.recurring && scope === "occurrence";
   const texto = ocurrencia ? "Se borrará esta ocurrencia de «" + ev.title + "»."
     : ev.recurring ? "Se borrará la serie completa de «" + ev.title + "»." : "Se borrará «" + ev.title + "».";
-  if (!(await confirmar(texto, "Borrar"))) return;
+  const n = (ev.guests || []).length;
+  const correo = ev.invited ? " El servidor avisará a quien lo organiza de que no asistes."
+    : n ? " El servidor enviará la cancelación por correo a " + cuantos(n) + "." : "";
+  if (!(await confirmar(texto + correo, "Borrar"))) return;
   try {
     await api.DeleteEvent(ev.href, ocurrencia ? "occurrence" : "series", ocurrencia ? ev.recurrenceId : "");
     $("editor-evento").close();

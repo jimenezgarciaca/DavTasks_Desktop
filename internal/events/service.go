@@ -43,6 +43,14 @@ type Service struct {
 	loc   func() *time.Location
 	now   func() time.Time
 	items map[string]*item
+	me    string // correo del usuario en el servidor; vacío si no tiene
+}
+
+// SetAddress indica el correo con el que el servidor envía las invitaciones.
+func (s *Service) SetAddress(email string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.me = email
 }
 
 // NewService crea el servicio. loc da la zona horaria local en cada momento.
@@ -73,6 +81,11 @@ func (s *Service) Load(ctx context.Context, calendars []string, from, to time.Ti
 				continue
 			}
 			s.items[o.Path] = &item{calendar: c, obj: o}
+			if invited(o.Cal, s.me) {
+				for i := range evs {
+					evs[i].Invited = true
+				}
+			}
 			out = append(out, evs...)
 		}
 	}
@@ -137,6 +150,11 @@ func (s *Service) Save(ctx context.Context, e Edit) error {
 		if err != nil {
 			return err
 		}
+		if e.Guests != nil {
+			if err := setGuests(cal, *e.Guests, s.me); err != nil {
+				return err
+			}
+		}
 		href := dav.ObjectPath(e.Calendar, uid)
 		it := &item{calendar: e.Calendar}
 		if err := s.put(ctx, href, it, cal); err != nil {
@@ -149,6 +167,9 @@ func (s *Service) Save(ctx context.Context, e Edit) error {
 	if !ok {
 		return ErrGone
 	}
+	if invited(it.obj.Cal, s.me) {
+		return ErrInvited
+	}
 	cal, err := clone(it.obj.Cal, now)
 	if err != nil {
 		return err
@@ -156,8 +177,19 @@ func (s *Service) Save(ctx context.Context, e Edit) error {
 	if err := ApplyEdit(cal, e, loc, now); err != nil {
 		return err
 	}
+	// Los invitados son de toda la serie: con una ocurrencia no cambian.
+	if e.Guests != nil && e.Scope != "occurrence" {
+		if err := setGuests(cal, *e.Guests, s.me); err != nil {
+			return err
+		}
+	}
 	if e.Calendar == "" || e.Calendar == it.calendar || e.Scope == "occurrence" {
 		return s.put(ctx, e.Href, it, cal)
+	}
+	// Cambiar de calendario es crear y borrar: el servidor enviaría a los
+	// invitados una cancelación del evento que sigue en pie.
+	if hasGuests(it.obj.Cal) || hasGuests(cal) {
+		return errors.New("un evento con invitados no se puede cambiar de calendario")
 	}
 	master, overrides := split(cal)
 	if master == nil && len(overrides) > 0 {
@@ -194,6 +226,9 @@ func (s *Service) Delete(ctx context.Context, href, scope, recurrenceID string) 
 		return ErrGone
 	}
 	if scope == "occurrence" && recurrenceID != "" {
+		if invited(it.obj.Cal, s.me) {
+			return ErrInvited
+		}
 		now := s.now()
 		cal, err := clone(it.obj.Cal, now)
 		if err != nil {
