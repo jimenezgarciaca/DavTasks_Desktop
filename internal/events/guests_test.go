@@ -98,6 +98,11 @@ func TestInvited(t *testing.T) {
 	if !invited(cal, "ana@example.com") || !invited(cal, "") {
 		t.Error("el evento es de otra persona")
 	}
+	solo := newWithGuests(t)
+	solo.Children[0].Props.Set(&ical.Prop{Name: ical.PropOrganizer, Params: ical.Params{}, Value: "mailto:ana@example.com"})
+	if invited(solo, me) {
+		t.Error("sin asistentes el evento se puede cambiar")
+	}
 	if invited(newWithGuests(t), "") {
 		t.Error("sin organizador el evento es propio")
 	}

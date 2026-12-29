@@ -81,6 +81,10 @@ func invited(cal *ical.Calendar, me string) bool {
 		if c.Name != ical.CompEvent {
 			continue
 		}
+		// Sin asistentes el servidor no envía nada: el evento es uno normal.
+		if len(c.Props.Values(ical.PropAttendee)) == 0 {
+			continue
+		}
 		if o := organizer(c); o != "" && !strings.EqualFold(o, me) {
 			return true
 		}
