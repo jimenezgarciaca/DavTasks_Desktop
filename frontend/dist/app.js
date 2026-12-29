@@ -62,7 +62,7 @@ function confirmar(texto, aceptar = "Aceptar") {
   });
 }
 
-const titulos = { tareas: "Tareas", calendario: "Calendario", ajustes: "Ajustes" };
+const titulos = { tareas: "Tareas", calendario: "Calendario", contactos: "Contactos", ajustes: "Ajustes" };
 
 function mostrar(vista) {
   estado.vista = vista;
@@ -73,7 +73,7 @@ function mostrar(vista) {
   const conectado = estado.status && estado.status.connected;
   const necesitaConexion = !conectado && vista !== "ajustes";
   $("view-conexion").hidden = !necesitaConexion;
-  for (const v of ["tareas", "calendario", "ajustes"]) {
+  for (const v of ["tareas", "calendario", "contactos", "ajustes"]) {
     $("view-" + v).hidden = necesitaConexion || v !== vista;
   }
   setText("titulo", necesitaConexion ? "Conexión" : titulos[vista]);
