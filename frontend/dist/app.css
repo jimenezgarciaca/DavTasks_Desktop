@@ -561,3 +561,12 @@ button.filled.peligro:disabled { opacity: .38; }
 .k-tipo { flex: 0 0 120px; }
 .k-anadir { align-self: flex-start; }
 .k-direccion { display: flex; flex-direction: column; gap: 6px; }
+
+/* Invitados de un evento */
+.invitados { display: flex; flex-direction: column; gap: 4px; }
+.invitado { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.invitado span { overflow-wrap: anywhere; }
+.invitado.fallo span { color: var(--md-error); }
+.fila-invitado { display: flex; gap: 8px; align-items: center; }
+.fila-invitado[hidden] { display: none; }
+.fila-invitado input { flex: 1; min-width: 0; }

@@ -42,6 +42,10 @@ type Event struct {
 	RRule        string `json:"rrule"`
 	Override     bool   `json:"override"` // ocurrencia modificada respecto a la serie
 	ReadOnly     bool   `json:"readOnly"` // suscripción: no se puede modificar
+
+	Organizer string  `json:"organizer"` // correo de quien organiza, si hay invitados
+	Guests    []Guest `json:"guests"`
+	Invited   bool    `json:"invited"` // lo organiza otra persona: no se puede modificar
 }
 
 // Edit son los datos que la interfaz envía al guardar.
@@ -60,6 +64,8 @@ type Edit struct {
 	Start           string `json:"start"`
 	End             string `json:"end"`
 	RRule           string `json:"rrule"`
+	// Guests son los invitados. Sin valor (null) no se tocan.
+	Guests *[]Guest `json:"guests"`
 }
 
 const (
@@ -217,6 +223,9 @@ func base(href, calendar string, comp *ical.Component) Event {
 		Title:    text(comp, ical.PropSummary),
 		Location: text(comp, ical.PropLocation),
 		Notes:    text(comp, ical.PropDescription),
+
+		Organizer: organizer(comp),
+		Guests:    guests(comp),
 	}
 }
 

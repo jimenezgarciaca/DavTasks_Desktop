@@ -47,6 +47,7 @@ type App struct {
 	events      *events.Service
 	contacts    *contacts.Service
 	books       []dav.AddressBook
+	address     string // correo del usuario en el servidor, para invitar
 	subs        *subs.Manager
 	sched       *notify.Scheduler
 	notifyOK    bool
@@ -215,6 +216,14 @@ func (a *App) connectLocked(cfg config.Config, password string) error {
 	a.client, a.collections = c, cols
 	a.tasks = tasks.NewService(c, a.location)
 	a.events = events.NewService(c, a.location)
+	// Sin correo en el servidor la app funciona igual, pero no puede invitar.
+	a.address = ""
+	if addr, err := c.UserAddress(a.ctxOrBackground()); err != nil {
+		a.log.Add("correo del usuario no leído: %s", errKind(err))
+	} else {
+		a.address = addr
+	}
+	a.events.SetAddress(a.address)
 	a.contacts, a.books = contacts.NewService(c), nil
 	a.log.Add("conectado: %d listas de tareas, %d calendarios", count(cols, true), count(cols, false))
 	return nil
@@ -253,7 +262,7 @@ func (a *App) Forget() (Status, error) {
 		}
 	}
 	a.cfg, a.client, a.collections, a.remembered, a.tasks, a.events = config.Config{}, nil, nil, false, nil, nil
-	a.contacts, a.books = nil, nil
+	a.contacts, a.books, a.address = nil, nil, ""
 	a.log.Add("conexión olvidada")
 	return a.status(), errors.Join(errs...)
 }
@@ -737,6 +746,14 @@ func (a *App) SaveEvent(e events.Edit) error {
 		return userError(err)
 	}
 	return nil
+}
+
+// OwnAddress devuelve el correo del usuario en el servidor, o "" si no tiene:
+// entonces no se puede invitar a nadie.
+func (a *App) OwnAddress() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.address
 }
 
 // DeleteEvent borra una serie o una ocurrencia.

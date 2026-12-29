@@ -1,5 +1,13 @@
 # Cambios
 
+## 1.6.0
+
+- Invitados en los eventos, con los correos de los contactos como sugerencia. El servidor envía por correo la invitación, los cambios de fecha o de repetición y la cancelación. La respuesta de cada invitado llega al correo, no al calendario.
+
+- Los eventos que organiza otra persona se muestran sin poder cambiarlos. Un evento con invitados no se puede pasar a otro calendario.
+
+- Se avisa antes de mover o borrar un evento con invitados.
+
 ## 1.5.0
 
 - Contactos: libretas CardDAV del mismo servidor, lista con búsqueda por nombre, empresa, correo o teléfono, y ficha con correos, teléfonos, direcciones, cumpleaños y notas. Alta, edición y borrado con `If-Match`.
